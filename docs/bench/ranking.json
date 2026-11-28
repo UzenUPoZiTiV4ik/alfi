@@ -4,7 +4,7 @@
     "news_per_company": 16,
     "total_pairs": 80,
     "role": "cfo",
-    "at": "2026-11-27T18:20:25+00:00"
+    "at": "2026-11-28T23:37:48+00:00"
   },
   "before": {
     "ndcg_5": 0.9548,
@@ -214,47 +214,47 @@
     "ndcg_10": 0.9524,
     "precision_5": 0.92,
     "noise_5": 0.0,
-    "feed_noise": 0.0333,
-    "avg_feed_size": 4.8,
+    "feed_noise": 0.0,
+    "avg_feed_size": 4.6,
     "hit_rate_3": 1.0,
     "mrr": 1.0,
     "diversity_5": 0.7357,
     "per_company": {
       "GOLD_AGRO": {
         "sector": "agro",
-        "feed_size": 6,
+        "feed_size": 5,
         "ndcg_5": 1.0,
         "ndcg_10": 0.9549,
         "precision_5": 0.8,
         "noise_5": 0.0,
-        "feed_noise": 0.1667,
+        "feed_noise": 0.0,
         "hit_rate_3": 1.0,
         "mrr": 1.0,
         "top5": [
           {
             "id": "gn_blacksea",
             "label": 3,
-            "score": 2.984
+            "score": 3.511
           },
           {
             "id": "gn_grain_interv",
             "label": 3,
-            "score": 2.253
+            "score": 2.493
           },
           {
             "id": "gn_cbr_rate",
             "label": 2,
-            "score": 0.681
+            "score": 0.801
           },
           {
             "id": "gn_tax_pkg",
             "label": 2,
-            "score": 0.534
+            "score": 0.643
           },
           {
             "id": "gn_retro_2025",
             "label": 1,
-            "score": 0.522
+            "score": 0.467
           }
         ]
       },
@@ -272,22 +272,22 @@
           {
             "id": "gn_bev_excise",
             "label": 3,
-            "score": 2.388
+            "score": 2.817
           },
           {
             "id": "gn_bev_duty",
             "label": 3,
-            "score": 1.844
+            "score": 2.064
           },
           {
             "id": "gn_tax_pkg",
             "label": 2,
-            "score": 0.697
+            "score": 0.832
           },
           {
             "id": "gn_cbr_rate",
             "label": 2,
-            "score": 0.697
+            "score": 0.819
           }
         ]
       },
@@ -305,22 +305,22 @@
           {
             "id": "gn_diesel",
             "label": 3,
-            "score": 1.75
+            "score": 1.932
           },
           {
             "id": "gn_trassa",
             "label": 3,
-            "score": 1.079
+            "score": 0.963
           },
           {
             "id": "gn_cbr_rate",
             "label": 2,
-            "score": 0.639
+            "score": 0.752
           },
           {
             "id": "gn_tax_pkg",
             "label": 2,
-            "score": 0.63
+            "score": 0.751
           }
         ]
       },
@@ -338,22 +338,22 @@
           {
             "id": "gn_mortgage",
             "label": 3,
-            "score": 1.956
+            "score": 2.307
           },
           {
             "id": "gn_escrow_krd",
             "label": 3,
-            "score": 1.714
+            "score": 1.908
           },
           {
             "id": "gn_cbr_rate",
             "label": 3,
-            "score": 0.784
+            "score": 0.922
           },
           {
             "id": "gn_tax_pkg",
             "label": 2,
-            "score": 0.527
+            "score": 0.643
           }
         ]
       },
@@ -371,27 +371,27 @@
           {
             "id": "gn_util_trucks",
             "label": 3,
-            "score": 2.12
+            "score": 2.508
           },
           {
             "id": "gn_kz_border",
             "label": 3,
-            "score": 2.015
+            "score": 2.205
           },
           {
             "id": "gn_blacksea",
             "label": 1,
-            "score": 1.681
+            "score": 1.978
           },
           {
             "id": "gn_diesel",
             "label": 3,
-            "score": 1.197
+            "score": 1.322
           },
           {
             "id": "gn_cbr_rate",
             "label": 2,
-            "score": 0.694
+            "score": 0.816
           }
         ]
       }
@@ -402,7 +402,7 @@
     "ndcg_10": 0.0051,
     "precision_5": 0.16,
     "noise_5": -0.04,
-    "feed_noise": -0.5067,
+    "feed_noise": -0.54,
     "hit_rate_3": 0.0,
     "mrr": 0.0,
     "diversity_5": 0.0254

@@ -347,7 +347,7 @@
           <div class="q">Мусора во всей ленте</div>
           <div class="pair">
             <div class="was"><i><u style="width:54%"></u></i><em>54%</em></div>
-            <div class="now"><i><u style="width:3.3%"></u></i><em>3,3%</em></div>
+            <div class="now"><i><u style="width:0%"></u></i><em>0%</em></div>
           </div>
         </div>
         <div class="example">
@@ -497,13 +497,13 @@
         </div>
         <div class="threads">
           <div class="mixed">
-            <h3>Было <span>· один диалог на помощника</span></h3>
+            <h3>Было <span>· один общий диалог</span></h3>
             <div class="thread">
               <div class="thread-row"><span>CFO</span><div class="msgs"><i>ставка</i><i>акцизы</i><i>ставка</i><i>пошлины</i><i>акцизы</i></div></div>
             </div>
           </div>
           <div>
-            <h3>Стало <span>· помощник + новость</span></h3>
+            <h3>Стало <span>· отдельно по каждой новости</span></h3>
             <div class="thread">
               <div class="thread-row"><span>ставка</span><div class="msgs"><i class="a">ставка</i><i class="a">ставка</i></div></div>
               <div class="thread-row"><span>акцизы</span><div class="msgs"><i class="b">акцизы</i><i class="b">акцизы</i></div></div>
@@ -605,7 +605,7 @@
 <section class="slide" data-name="04-ui-before-after">
   <div class="top"><span class="tag">Интерфейс</span><span class="num">4 / 4</span></div>
   <h1>Обновление интерфейса: главный экран ДО и ПОСЛЕ</h1>
-  <p class="lead">После отбора над интерфейсом провели <b>отдельную дизайн-итерацию</b>: главное видно сразу, лента ищется и считается.</p>
+  <p class="lead">К финалу в карточке сразу видно <b>деньги и сроки</b>, а справа вместо команды один Альфи с чатами и сводками.</p>
   <span class="corner" data-cat="alfi"></span>
   <div class="body s4">
     <div class="shots">
@@ -615,15 +615,15 @@
       </div>
       <div class="arrow">→</div>
       <div class="frame after">
-        <div class="chrome"><div class="dots"><i></i><i></i><i></i></div><span class="badge now">ПОСЛЕ · обновлённый UI</span><div class="url">alfi / лента</div></div>
+        <div class="chrome"><div class="dots"><i></i><i></i><i></i></div><span class="badge now">ПОСЛЕ · финал</span><div class="url">alfi / лента</div></div>
         <img class="shot" src="ui-after.png" alt="Главный экран после редизайна">
       </div>
     </div>
     <div class="changes">
-      <div class="chg"><div class="head"><span class="n">1</span><b>Карточка «Главное сейчас»</b></div><span>Ключевые цифры события прямо в карточке и карусель «1 из 3»</span><p class="was-line"><i>ДО</i>одно событие и шаг, без ключевых цифр</p></div>
-      <div class="chg"><div class="head"><span class="n">2</span><b>«Все 24» и поиск</b></div><span>Вкладка по умолчанию, поиск и «Проверить свою новость» одной полоской, иконка обновления вместо спиннера</span><p class="was-line"><i>ДО</i>старт с «Рисков», без поиска, вечный спиннер</p></div>
-      <div class="chg"><div class="head"><span class="n">3</span><b>«Команда Альфи»</b></div><span>Серые плашки без рамок в стиле Альфа-Бизнеса, спокойные счётчики, стеклянная кнопка чата</span><p class="was-line"><i>ДО</i>яркие красные кружки-счётчики</p></div>
-      <div class="chg"><div class="head"><span class="n">4</span><b>Карточки и сводка</b></div><span>Иконки источников, красные и зелёные плашки «Риск» и «Возможность», срочность и легенда «во вред / на пользу»</span><p class="was-line"><i>ДО</i>метка «Риск» и источник простым текстом</p></div>
+      <div class="chg"><div class="head"><span class="n">1</span><b>Карточка новости</b></div><span>Сколько стоит компании, дедлайн, что сделать и мнение Альфа-Банка</span><p class="was-line"><i>ДО</i>сферы бизнеса и один шаг</p></div>
+      <div class="chg"><div class="head"><span class="n">2</span><b>Главное и сроки</b></div><span>Карусель «Главное сейчас» с цифрами и календарь сроков на неделю</span><p class="was-line"><i>ДО</i>одно событие без цифр и сроков</p></div>
+      <div class="chg"><div class="head"><span class="n">3</span><b>Один Альфи</b></div><span>Вместо команды «Прошлые чаты» и сводки за день и неделю</span><p class="was-line"><i>ДО</i>три помощника со счётчиками</p></div>
+      <div class="chg"><div class="head"><span class="n">4</span><b>Все события и поиск</b></div><span>«Все» по умолчанию, поиск и «Проверить свою новость» одной полоской</span><p class="was-line"><i>ДО</i>старт с «Рисков», без поиска</p></div>
     </div>
   </div>
 </section>
@@ -634,7 +634,7 @@
   }
 
   // ---------- Слайд 1: шкала множителей от ×0 до ×1,7, пунктир на ×1 ----------
-  const SCALE_MAX = 1.7;
+  const SCALE_MAX = 1.9;
 
   function pos(value) {
     return (value / SCALE_MAX * 100).toFixed(2) + '%';
@@ -650,14 +650,15 @@
   }
 
   const ranges = [
-    { title: 'Крупность события', hint: 'ИИ ставит от 1 до 5', was: [0.70, 1.30], now: [0.45, 1.60] },
+    { title: 'Крупность события', hint: 'ИИ ставит от 1 до 5', was: [0.70, 1.30], now: [0.35, 1.85] },
     { title: 'Тип события', hint: 'закон, решение ЦБ, отчёт', was: null, now: [0.80, 1.24] },
   ];
 
   const penalties = [
-    { title: 'Чужая отрасль', hint: 'акциз на напитки для топливщика', value: 0.25 },
-    { title: 'Лайфстайл', hint: '3 бокала глинтвейна на москвича', value: 0.30 },
-    { title: 'Биржевая сводка', hint: 'динамика акций, «Яндекс»', value: 0.52 },
+    { title: 'Чужая отрасль', hint: 'акциз на напитки для топливщика', value: 0.08 },
+    { title: 'Чужая страна', hint: 'налог в Чехии без связи с РФ', value: 0.14 },
+    { title: 'Лайфстайл', hint: '3 бокала глинтвейна на москвича', value: 0.22 },
+    { title: 'Биржевая сводка', hint: 'динамика акций, «Яндекс»', value: 0.50 },
     { title: 'Итоги прошлых лет', hint: '«в 2025 году РФ направила…»', value: 0.78 },
   ];
 
@@ -692,7 +693,7 @@
 
   // ---------- Слайд 1: ленты из docs/bench/ranking.json (размер ленты, сколько в ней мусора) ----------
   const feeds = [
-    { company: 'Агро', was: [15, 8], now: [6, 1] },
+    { company: 'Агро', was: [15, 8], now: [5, 0] },
     { company: 'Напитки', was: [15, 10], now: [4, 0] },
     { company: 'Топливо', was: [13, 7], now: [4, 0] },
     { company: 'Стройка', was: [10, 5], now: [4, 0] },

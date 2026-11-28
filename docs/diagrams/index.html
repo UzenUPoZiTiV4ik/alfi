@@ -80,8 +80,8 @@
   <span class="corner" data-cat="alfi"></span>
   <div class="g">
     <div class="n box" id="api" data-x="884" data-y="330" data-w="250" style="height:500px"><i>Тонкий FastAPI</i></div>
-    <div class="n ext" id="rss" data-x="0" data-y="85" data-w="180"><b>16 RSS-лент</b><span>СМИ, ЦБ, ПРАЙМ, Forbes</span></div>
-    <div class="n ext" id="exa" data-x="0" data-y="215" data-w="180"><b>Exa</b><span>search и contents</span></div>
+    <div class="n ext" id="rss" data-x="0" data-y="85" data-w="180"><b>37 RSS-лент</b><span>26 источников, ЦБ</span></div>
+    <div class="n ext" id="exa" data-x="0" data-y="215" data-w="180"><b>Exa</b><span>сайты за антиботом</span></div>
     <div class="n ext" id="pdf" data-x="0" data-y="390" data-w="180"><b>9 PDF банка</b><span>сканы аналитики</span></div>
     <div class="n ext" id="csv" data-x="0" data-y="510" data-w="180"><b>CSV кейса</b><span>компании, платежи</span></div>
     <div class="n ai" id="ing" data-x="250" data-y="150" data-w="220"><b>ingest + news</b><span>сбор, URL, хэш, даты</span></div>
@@ -91,10 +91,10 @@
     <div class="n db" id="kb" data-x="560" data-y="390" data-w="230"><b>db: База знаний</b><span>466 фрагментов банка</span></div>
     <div class="n db" id="cmp" data-x="560" data-y="510" data-w="230"><b>db: Компании</b><span>профили, связи, user:*</span></div>
     <div class="n" id="feed" data-x="910" data-y="150" data-w="200"><b>ranking + feedback</b><span>лента и веса</span></div>
-    <div class="n ai" id="team" data-x="910" data-y="270" data-w="200"><b>Команда</b><span>помощники по роли</span></div>
+    <div class="n ai" id="digest" data-x="910" data-y="270" data-w="200"><b>Сводки</b><span>день и неделя</span></div>
     <div class="n ai" id="agent" data-x="910" data-y="390" data-w="200"><b>Агент разбора</b><span>10–11 правил + критик</span></div>
     <div class="n ai" id="chat" data-x="910" data-y="510" data-w="200"><b>Чат по событию</b><span>refs + уточнения</span></div>
-    <div class="n dark c" id="ui" data-x="1236" data-y="200" data-w="220"><b>Браузер</b><span>лента, разбор, чат</span></div>
+    <div class="n dark c" id="ui" data-x="1236" data-y="200" data-w="220"><b>Браузер</b><span>главная, лента, разбор</span></div>
     <div class="n ext c" id="llm" data-x="1236" data-y="460" data-w="220"><b>LLM-шлюз</b><span>модели из кейса</span></div>
     <script type="application/json" class="edges">[
       ["rss","ing","","r>l-14"], ["exa","ing","","r>l+14"], ["pdf","ocr"], ["csv","bdb"],
@@ -120,13 +120,13 @@
     <div class="n" id="t2" data-x="680" data-y="150" data-w="270"><code>get_counterparties</code><code>get_group_structure</code></div>
     <div class="n" id="t3" data-x="680" data-y="265" data-w="270"><code>search_news · get_news</code><span>кластер до 6 + URL</span></div>
     <div class="n" id="t4" data-x="680" data-y="380" data-w="270"><code>search_bank_analytics</code><code>get_bank_forecasts</code></div>
-    <div class="n" id="t5" data-x="680" data-y="495" data-w="270"><code>web_search · fetch_page</code></div>
+    <div class="n" id="t5" data-x="680" data-y="495" data-w="270"><code>fetch_page</code></div>
     <div class="n" id="t6" data-x="680" data-y="595" data-w="270"><code>clarifications (чат/форма)</code></div>
     <div class="n db" id="d1" data-x="1030" data-y="35" data-w="200"><b>Профиль</b><span>признаки и ОКВЭД</span></div>
     <div class="n db" id="d2" data-x="1030" data-y="150" data-w="200"><b>Платежи и связи</b><span>отдельные юрлица</span></div>
-    <div class="n db" id="d3" data-x="1030" data-y="265" data-w="200"><b>События</b><span>RSS, Exa и ссылки</span></div>
+    <div class="n db" id="d3" data-x="1030" data-y="265" data-w="200"><b>События</b><span>RSS и ссылки</span></div>
     <div class="n db" id="d4" data-x="1030" data-y="380" data-w="200"><b>Аналитика банка</b><span>тезисы с датами</span></div>
-    <div class="n ext" id="d5" data-x="1030" data-y="495" data-w="200"><b>Интернет</b><span>Exa, до 2 раз</span></div>
+    <div class="n ext" id="d5" data-x="1030" data-y="495" data-w="200"><b>Страница по ссылке</b><span>напрямую, Exa при антиботе</span></div>
     <div class="n db" id="d6" data-x="1030" data-y="595" data-w="200"><b>Уточнения</b><span>по компании и событию</span></div>
     <div class="n tag c" id="k1" data-x="1310" data-y="35" data-w="146"><code>feat:*</code></div>
     <div class="n tag c" id="k2" data-x="1310" data-y="150" data-w="146"><code>data:*</code></div>
@@ -152,9 +152,9 @@
   <p class="lead">Сбор вынесен в <b>ingest.py</b>. Ссылки чистятся от UTM, даты проверяются через <b>dates.py</b>, а при изменении текста автоматически сбрасываются разметка, триаж и кэш разборов.</p>
   <span class="corner" data-cat="ved"></span>
   <div class="g">
-    <div class="n soft c" id="tr" data-x="230" data-y="60" data-w="180"><b>ingest.py · 60 мин</b><span>или «Обновить»</span></div>
-    <div class="n ext" id="r" data-x="0" data-y="250" data-w="170"><b>16 RSS-лент</b><span>+ ПРАЙМ, Forbes</span></div>
-    <div class="n ext" id="e" data-x="0" data-y="400" data-w="170"><b>Exa</b><span>поиск и полный текст</span></div>
+    <div class="n soft c" id="tr" data-x="230" data-y="60" data-w="180"><b>ingest.py · 60 мин</b><span>или ручной запуск</span></div>
+    <div class="n ext" id="r" data-x="0" data-y="250" data-w="170"><b>37 RSS-лент</b><span>26 источников</span></div>
+    <div class="n ext" id="e" data-x="0" data-y="400" data-w="170"><b>Текст по ссылке</b><span>напрямую, Exa при антиботе</span></div>
     <div class="n" id="u" data-x="0" data-y="550" data-w="170"><b>Своя новость</b><span>форма в ленте</span></div>
     <div class="n c" id="up" data-x="230" data-y="250" data-w="180"><b>URL + даты + хэш</b><span>чистка UTM, сброс кэша</span></div>
     <div class="n c" id="rt" data-x="470" data-y="250" data-w="200"><b>Разметка правилами</b><span>отрасль, фактор, страна</span></div>
@@ -177,7 +177,7 @@
 <section class="slide" data-name="04-personal-feed">
   <div class="s-top"><span class="s-tag">Персональная лента</span><span class="s-num">4 / 7</span></div>
   <h1>Почему вот эта новость в моей ленте</h1>
-  <p class="lead">Калиброванная формула разделяет прямые отраслевые и макрособытия от шума чужих отраслей. На эталоне из 80 пар <b>Precision@5 вырос до 92%</b>, а шум в ленте упал с 54% до <b>3,3%</b>.</p>
+  <p class="lead">Калиброванная формула разделяет прямые отраслевые и макрособытия от шума чужих отраслей. На эталоне из 80 пар <b>Precision@5 вырос до 92%</b>, а шум в ленте упал с 54% до <b>0%</b>.</p>
   <span class="corner" data-cat="sales"></span>
   <div class="g">
     <div class="n db" id="c" data-x="0" data-y="60" data-w="170"><b>Компании и платежи</b></div>
@@ -190,14 +190,14 @@
     <div class="n dia" id="th" data-x="1080" data-y="200" data-w="130" style="--d:100px"><b>≥ 0,16?</b></div>
     <div class="n soft c" id="x" data-x="1290" data-y="200" data-w="166"><b>Отсечено</b><span>чужие отрасли, шум</span></div>
     <div class="n c" id="lim" data-x="1035" data-y="345" data-w="220"><b>Разнообразие</b><span>не больше 4 на фактор</span></div>
-    <div class="n ai c" id="tri" data-x="1035" data-y="460" data-w="220"><b>Триаж ИИ</b><span>риск/шанс, сферы, шаг</span></div>
+    <div class="n ai c" id="tri" data-x="1035" data-y="460" data-w="220"><b>Триаж ИИ</b><span>влияние в ₽, срок, шаг</span></div>
     <div class="n dark c" id="card" data-x="1035" data-y="570" data-w="220"><b>Карточка в ленте</b><span>+ статус разбора</span></div>
-    <div class="n ai c" id="tm" data-x="760" data-y="570" data-w="200"><b>Команда</b><span>ИИ выбирает трёх</span></div>
-    <div class="n soft c" id="fb" data-x="1310" data-y="570" data-w="146"><b>Отклик</b><span>полезно, не про нас</span></div>
+    <div class="n db c" id="tm" data-x="760" data-y="570" data-w="200"><b>Аналитика банка</b><span>до 3 свежих тезисов</span></div>
+    <div class="n soft c" id="fb" data-x="1310" data-y="570" data-w="146"><b>Отклик</b><span>/api/feedback</span></div>
     <script type="application/json" class="edges">[
       ["c","p"], ["p","s"], ["s","sc","","r>l-16"], ["n","sc"], ["r","sc","","r>l+16"], ["w","sc","","r>l+16"],
       ["sc","th"], ["th","x","нет"], ["th","lim","да","b>t"], ["lim","tri","","b>t"], ["tri","card","","b>t"],
-      ["p","tm","кандидаты","b>l","dash"], ["tm","card"],
+      ["tm","tri","кандидаты","r>l","dash"],
       ["card","fb"], ["fb","w","веса","b>b","red"]
     ]</script>
   </div>
@@ -216,7 +216,7 @@
     <div class="n ai c" id="pl" data-x="430" data-y="60" data-w="170"><b>План</b><span>цель, гипотезы</span></div>
     <div class="n c" id="tl" data-x="650" data-y="60" data-w="180"><b>Инструменты</b><span>до 6, параллельно</span></div>
     <div class="n dia" id="ch" data-x="890" data-y="60" data-w="150" style="--d:112px"><b>Данных<br>хватает?</b></div>
-    <div class="n c" id="more" data-x="875" data-y="230" data-w="180"><b>Добрать</b><span>банк или web_search</span></div>
+    <div class="n c" id="more" data-x="875" data-y="230" data-w="180"><b>Добрать</b><span>банк или fetch_page</span></div>
     <div class="n ai c" id="sy" data-x="1110" data-y="60" data-w="190"><b>Синтез</b><span>условия, банк, user:*</span></div>
     <div class="n c" id="ru" data-x="1110" data-y="380" data-w="190"><b>10–11 правил</b><span>цифры, банк, conditions</span></div>
     <div class="n ai c" id="cr" data-x="860" data-y="380" data-w="190"><b>Критик (6 осей)</b><span>+ противоречия</span></div>
@@ -230,7 +230,7 @@
       ["sy","ru","","b>t"], ["ru","cr","","l>r"], ["cr","ok","","l>r"], ["ok","dn","нет","l>r"], ["ok","rp","да","b>t"],
       ["rp","ru","повторная проверка","r>b","red"], ["dn","ui","","l>r"]
     ]</script>
-    <div class="note" style="left:0;top:175px;width:530px">Все доп. источники (кластер, поиск, банк, <b>user:*</b>) сохраняются с URL. При <b>needs_review</b> уверенность ограничивается 55%, а сверху выводится баннер с причинами. Кэш валидируется по <b>content_hash</b> и хэшу уточнений.</div>
+    <div class="note" style="left:0;top:175px;width:530px">По умолчанию работает <b>быстрый режим</b>: один потоковый синтез, правила и точечная доработка. Схема показывает полный путь <b>INSIGHT_MODE=deep</b>. Все доп. источники (кластер, банк, <b>user:*</b>) сохраняются с URL. При <b>needs_review</b> уверенность ограничивается 55%, а сверху выводится баннер с причинами. Кэш валидируется по <b>content_hash</b> и хэшу уточнений.</div>
   </div>
   <div class="legend"><span><i class="ai"></i>вызов модели</span><span><i class="dark"></i>интерфейс</span><span style="color:var(--red)">— петля доработки и перепроверки</span></div>
 </section>
@@ -239,7 +239,7 @@
 <section class="slide" data-name="06-chat">
   <div class="s-top"><span class="s-tag">Чат</span><span class="s-num">6 / 7</span></div>
   <h1>Чат по событию и учёт уточнений</h1>
-  <p class="lead">История чата привязана к конкретному событию (<b>helper + news_id</b>), сноски сохраняются в БД, а факты пользователя о компании автоматически пишутся в <b>user:*</b>.</p>
+  <p class="lead">История чата привязана к конкретному событию или сводке (<b>news_id / digest_id</b>), сноски сохраняются в БД, а факты пользователя о компании автоматически пишутся в <b>user:*</b>.</p>
   <span class="corner" data-cat="people"></span>
   <div class="g">
     <div class="n dark c" id="q" data-x="0" data-y="150" data-w="150"><b>Вопрос</b><span>по событию</span></div>
@@ -251,7 +251,7 @@
     <div class="n c" id="tl" data-x="880" data-y="390" data-w="190"><b>Инструменты</b><span>те же, что у агента</span></div>
     <div class="n c" id="vr" data-x="1110" data-y="150" data-w="160"><b>Сноски</b><span>refs в БД</span></div>
     <div class="n dark c" id="a" data-x="1320" data-y="150" data-w="136"><b>Ответ</b><span>банк и ИИ отдельно</span></div>
-    <div class="n db c" id="h" data-x="1320" data-y="390" data-w="136"><b>История</b><span>(helper, news_id)</span></div>
+    <div class="n db c" id="h" data-x="1320" data-y="390" data-w="136"><b>История</b><span>по событию</span></div>
     <script type="application/json" class="edges">[
       ["q","m"], ["m","inj"], ["inj","st","да","b>t"], ["inj","cx","нет"], ["cx","ll"],
       ["ll","tl","вызов","b-30>t-30"], ["tl","ll","данные","t+30>b+30"],
@@ -271,13 +271,13 @@
   <div class="g">
     <div class="n" id="a1" data-x="0" data-y="20" data-w="190"><b>Разметка новостей</b></div>
     <div class="n" id="a2" data-x="0" data-y="125" data-w="190"><b>Подписи в ленте</b></div>
-    <div class="n" id="a3" data-x="0" data-y="230" data-w="190"><b>Выбор команды</b></div>
+    <div class="n" id="a3" data-x="0" data-y="230" data-w="190"><b>Сводки</b></div>
     <div class="n" id="a4" data-x="0" data-y="335" data-w="190"><b>План и синтез</b></div>
     <div class="n" id="a5" data-x="0" data-y="440" data-w="190"><b>Критик</b></div>
     <div class="n" id="a6" data-x="0" data-y="545" data-w="190"><b>Чат</b></div>
     <div class="n c" id="gd" data-x="290" data-y="282" data-w="190"><b>Защита</b><span>маскировка ПД, рамка «данные»</span></div>
     <div class="n dia" id="bd" data-x="540" data-y="282" data-w="150" style="--d:112px"><b>В бюджете<br>дня?</b></div>
-    <div class="n soft c" id="ps" data-x="520" data-y="80" data-w="190"><b>Пауза</b><span>&gt;120 ₽ без разборов<br>&gt;450 ₽ стоп</span></div>
+    <div class="n soft c" id="ps" data-x="520" data-y="80" data-w="190"><b>Пауза</b><span>&gt;400 ₽ без разборов<br>&gt;450 ₽ стоп</span></div>
     <div class="n c" id="rt" data-x="760" data-y="282" data-w="170"><b>Модель под задачу</b></div>
     <div class="n ext" id="m1" data-x="1000" data-y="90" data-w="240"><b>Агент и чат</b><code>deepseek-v4.1-flash</code><span>off / selective low</span></div>
     <div class="n ext" id="m2" data-x="1000" data-y="222" data-w="240"><b>Разметка (0,018 ₽)</b><code>gemma-4-26b</code><span>3,4 с · 32k/600 ₽</span></div>
@@ -291,7 +291,7 @@
       ["m1","m4","сбой","l-0>l","hide"], ["m3","m4","при сбое","b>t","red"],
       ["m1","lg"], ["m2","lg"], ["m3","lg"], ["m4","lg"]
     ]</script>
-    <div class="note" style="left:290px;top:418px;width:475px">Выбор подтверждён <b>Alfi-FaithBench v2.0</b> (378 прогонов, off/low/med/high) и <b>E2E</b> (65 прогонов):<br><b>deepseek-v4.1-flash (off)</b> + критик <b>glm-5.3-flash (off)</b> — <b>51,6 с</b>, <b>0,86 ₽</b> (~<b>698</b> разборов в 600 ₽/день), критик <b>0,927</b>.<br><br>Опция <b>selective + low</b> даёт <b>100% цифр</b> (98,5 с / 1,20 ₽), <b>high</b> — критик <b>0,930</b> и 12,8 ссылок (115,6 с / 1,39 ₽). <b>kimi-k2.6</b> исключена (4,92 ₽, 116 с).</div>
+    <div class="note" style="left:290px;top:418px;width:475px">Выбор подтверждён <b>Alfi-FaithBench v2.0</b> (378 прогонов, off/low/med/high) и <b>E2E</b> (65 прогонов):<br><b>deepseek-v4.1-flash (off)</b> + критик <b>glm-5.3-flash (off)</b>: <b>51,6 с</b>, <b>0,86 ₽</b> (~<b>698</b> разборов в 600 ₽/день), критик <b>0,927</b>.<br><br>Опция <b>selective + low</b> даёт <b>100% цифр</b> (98,5 с / 1,20 ₽), <b>high</b> даёт критика <b>0,930</b> и 12,8 ссылок (115,6 с / 1,39 ₽). <b>kimi-k2.6</b> исключена (4,92 ₽, 116 с).</div>
   </div>
   <div class="legend"><span><i class="db"></i>хранилище</span><span><i class="ext"></i>внешняя модель</span><span style="color:var(--red)">— запасной путь</span></div>
 </section>

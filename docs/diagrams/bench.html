@@ -323,7 +323,7 @@
 <!-- 10. Ранжирование ленты: ДО (отбор) и ПОСЛЕ (финал) -->
 <section class="slide" data-name="10-bench-ranking">
   <div class="top"><span class="tag">Замеры · ранжирование</span><span class="num">3 / 3</span></div>
-  <h1>Калибровка весов ленты: шум упал с 54% до 3,3%</h1>
+  <h1>Калибровка весов ленты: шум упал с 54% до 0%</h1>
   <p class="lead">Воспроизводимый эталон: <b>80 размеченных пар</b>, 5 компаний разных отраслей × 16 разнородных новостей (отраслевые, макро, смежные, ретро, биржевые сводки, лайфстайл), порог ленты 0,16.</p>
   <span class="corner" data-cat="sales"></span>
   <div class="body b10">
@@ -331,9 +331,9 @@
       <div class="hero">
         <div>
           <div class="k">Шум в ленте · FeedNoise</div>
-          <div class="hero-num"><span class="was">54,0%</span><span class="arr">→</span><span class="now">3,3%</span><span class="pill g">−50,7 п.п.</span></div>
+          <div class="hero-num"><span class="was">54,0%</span><span class="arr">→</span><span class="now">0%</span><span class="pill g">−54,0 п.п.</span></div>
         </div>
-        <div class="hero-side">средняя лента: <b>13,2 → 4,8</b> новости<br>главное событие на 1-м месте: <b>100%</b></div>
+        <div class="hero-side">средняя лента: <b>13,2 → 4,6</b> новости<br>главное событие на 1-м месте: <b>100%</b></div>
       </div>
       <div class="matrix">
         <div class="mx-row mx-head"><span>Компания</span><span>ДО · отборочная формула</span><span></span><span class="r">ПОСЛЕ · финал</span></div>
@@ -341,7 +341,7 @@
         <div class="mx-foot legend">
           <span><i class="dot" style="background:var(--ink)"></i>новость по делу</span>
           <span><i class="dot" style="background:#fff;border:2.5px solid var(--red)"></i>шум: нерелевантная новость в ленте</span>
-          <span>итого: <b style="color:var(--ink);margin-left:4px">36 из 66 → 1 из 24</b></span>
+          <span>итого: <b style="color:var(--ink);margin-left:4px">36 из 66 → 0 из 23</b></span>
         </div>
       </div>
       <div class="mtiles">
@@ -355,15 +355,15 @@
       <div class="card fixes">
         <div class="k">Что починили на данных</div>
         <div class="fx">
-          <div class="fi"><i>1</i><b>Чужие решения регулятора</b><span>Акциз на напитки больше не лезет в топ топливщику: штраф за чужой сектор <code>×0,25</code> / <code>×0,20</code></span></div>
+          <div class="fi"><i>1</i><b>Чужие решения регулятора</b><span>Акциз на напитки больше не лезет в топ топливщику: штраф за чужой сектор до <code>×0,08</code></span></div>
           <div class="fi"><i>2</i><b>Узкий ОКВЭД важнее отрасли</b><span>Бонус <code>subsector +0,28</code>: зерно и фрахт для зернотрейдера выше картофеля в «Магните»</span></div>
           <div class="fi"><i>3</i><b>Факторы с убывающим вкладом</b><span>Биржевые сводки не набирают балл числом совпадений, столицы дают мягкий <code>+0,06</code></span></div>
-          <div class="fi"><i>4</i><b>Шкала значимости и ретро</b><span>Значимость в диапазоне <code>0,45–1,60</code>, статистика прошлых лет весит меньше</span></div>
+          <div class="fi"><i>4</i><b>Шкала значимости и ретро</b><span>Значимость в диапазоне <code>0,35–1,85</code>, статистика прошлых лет и чужие страны весят меньше</span></div>
         </div>
       </div>
       <div class="card dark verdict">
         <div class="k">Итог</div>
-        <p>Лента сжалась с <b>13,2 до 4,8</b> новости: остались прямые отраслевые и реальные макрособытия (ЦБ, налоги), мусор в топ-5 сведён к <b>0%</b>.</p>
+        <p>Лента сжалась с <b>13,2 до 4,6</b> новости: остались прямые отраслевые и реальные макрособытия (ЦБ, налоги), мусор в топ-5 сведён к <b>0%</b>.</p>
         <div class="vchips"><span><b>1,000</b> HitRate@3</span><span><b>1,000</b> MRR</span><span>в обеих версиях</span></div>
       </div>
     </div>
@@ -540,7 +540,7 @@
 
   /* ---------- 10: матрица ленты, данные ranking.json (per_company) ---------- */
   const RANK = [
-    { name: 'Агро', sub: 'зернотрейдер', before: [15, 8], after: [6, 1] },
+    { name: 'Агро', sub: 'зернотрейдер', before: [15, 8], after: [5, 0] },
     { name: 'Напитки', sub: 'производитель', before: [15, 10], after: [4, 0] },
     { name: 'Топливо', sub: 'АЗС и опт', before: [13, 7], after: [4, 0] },
     { name: 'Стройка', sub: 'девелопер', before: [10, 5], after: [4, 0] },

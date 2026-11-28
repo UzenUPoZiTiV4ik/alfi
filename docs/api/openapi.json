@@ -49,6 +49,7 @@
             "required": false,
             "schema": {
               "type": "string",
+              "maxLength": 80,
               "default": "",
               "title": "Q"
             }
@@ -59,6 +60,7 @@
             "required": false,
             "schema": {
               "type": "string",
+              "maxLength": 40,
               "default": "",
               "title": "Sector"
             }
@@ -285,145 +287,16 @@
         }
       }
     },
-    "/api/team": {
+    "/api/home/deadlines": {
       "get": {
-        "summary": "Get Team",
-        "operationId": "get_team_api_team_get",
+        "summary": "Home Deadlines",
+        "operationId": "home_deadlines_api_home_deadlines_get",
         "responses": {
           "200": {
             "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {}
-              }
-            }
-          }
-        }
-      },
-      "put": {
-        "summary": "Put Team",
-        "operationId": "put_team_api_team_put",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/TeamIn"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      },
-      "post": {
-        "summary": "Put Team",
-        "operationId": "put_team_api_team_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/TeamIn"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      },
-      "delete": {
-        "summary": "Reset Team",
-        "operationId": "reset_team_api_team_delete",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/team/{member_id}/schedule": {
-      "put": {
-        "summary": "Put Schedule",
-        "operationId": "put_schedule_api_team__member_id__schedule_put",
-        "parameters": [
-          {
-            "name": "member_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Member Id"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ScheduleIn"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
               }
             }
           }
@@ -795,16 +668,6 @@
         "operationId": "chat_history_api_chat_get",
         "parameters": [
           {
-            "name": "helper",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "default": "",
-              "title": "Helper"
-            }
-          },
-          {
             "name": "news_id",
             "in": "query",
             "required": false,
@@ -812,6 +675,16 @@
               "type": "string",
               "default": "",
               "title": "News Id"
+            }
+          },
+          {
+            "name": "digest_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Digest Id"
             }
           }
         ],
@@ -841,16 +714,6 @@
         "operationId": "chat_clear_api_chat_delete",
         "parameters": [
           {
-            "name": "helper",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "default": "",
-              "title": "Helper"
-            }
-          },
-          {
             "name": "news_id",
             "in": "query",
             "required": false,
@@ -859,8 +722,322 @@
               "default": "",
               "title": "News Id"
             }
+          },
+          {
+            "name": "digest_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Digest Id"
+            }
           }
         ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/chats": {
+      "get": {
+        "summary": "Chat List",
+        "operationId": "chat_list_api_chats_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/insight/{news_id}/edit": {
+      "post": {
+        "summary": "Insight Edit",
+        "operationId": "insight_edit_api_insight__news_id__edit_post",
+        "parameters": [
+          {
+            "name": "news_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "News Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EditIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/digests": {
+      "get": {
+        "summary": "Digests List",
+        "operationId": "digests_list_api_digests_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Digests Build",
+        "operationId": "digests_build_api_digests_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DigestBuildIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/digests/settings": {
+      "put": {
+        "summary": "Digests Settings",
+        "operationId": "digests_settings_api_digests_settings_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DigestSettingsIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/digests/read": {
+      "put": {
+        "summary": "Digests Read",
+        "operationId": "digests_read_api_digests_read_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DigestReadIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/digests/{digest_id}": {
+      "get": {
+        "summary": "Digests Get",
+        "operationId": "digests_get_api_digests__digest_id__get",
+        "parameters": [
+          {
+            "name": "digest_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Digest Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Digests Delete",
+        "operationId": "digests_delete_api_digests__digest_id__delete",
+        "parameters": [
+          {
+            "name": "digest_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Digest Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/digests/{digest_id}/edit": {
+      "post": {
+        "summary": "Digests Edit",
+        "operationId": "digests_edit_api_digests__digest_id__edit_post",
+        "parameters": [
+          {
+            "name": "digest_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Digest Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EditIn"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -1306,17 +1483,17 @@
             ],
             "title": "News Id"
           },
-          "helper": {
+          "digest_id": {
             "anyOf": [
               {
                 "type": "string",
-                "maxLength": 40
+                "maxLength": 32
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Helper"
+            "title": "Digest Id"
           }
         },
         "type": "object",
@@ -1339,6 +1516,163 @@
           "text"
         ],
         "title": "ClarifyIn"
+      },
+      "DigestBuildIn": {
+        "properties": {
+          "period": {
+            "type": "string",
+            "enum": [
+              "day",
+              "week"
+            ],
+            "title": "Period"
+          },
+          "force": {
+            "type": "boolean",
+            "title": "Force",
+            "default": false
+          },
+          "read": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array",
+                "maxItems": 1000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Read"
+          }
+        },
+        "type": "object",
+        "required": [
+          "period"
+        ],
+        "title": "DigestBuildIn"
+      },
+      "DigestReadIn": {
+        "properties": {
+          "ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 1000,
+            "title": "Ids"
+          }
+        },
+        "type": "object",
+        "title": "DigestReadIn"
+      },
+      "DigestScheduleIn": {
+        "properties": {
+          "on": {
+            "type": "boolean",
+            "title": "On",
+            "default": false
+          },
+          "time": {
+            "type": "string",
+            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+            "title": "Time",
+            "default": "09:00"
+          },
+          "weekday": {
+            "type": "integer",
+            "maximum": 6.0,
+            "minimum": 0.0,
+            "title": "Weekday",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "DigestScheduleIn"
+      },
+      "DigestSettingsIn": {
+        "properties": {
+          "day": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DigestScheduleIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "week": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DigestScheduleIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "DigestSettingsIn"
+      },
+      "EditIn": {
+        "properties": {
+          "instruction": {
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Instruction"
+          },
+          "quote": {
+            "type": "string",
+            "maxLength": 1500,
+            "title": "Quote",
+            "default": ""
+          },
+          "sections": {
+            "items": {
+              "$ref": "#/components/schemas/EditSection"
+            },
+            "type": "array",
+            "maxItems": 20,
+            "title": "Sections"
+          }
+        },
+        "type": "object",
+        "required": [
+          "instruction"
+        ],
+        "title": "EditIn"
+      },
+      "EditSection": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "maxLength": 40,
+            "minLength": 1,
+            "title": "Key"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Title",
+            "default": ""
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 4000,
+            "title": "Text",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "key"
+        ],
+        "title": "EditSection"
       },
       "FeedbackIn": {
         "properties": {
@@ -1383,40 +1717,6 @@
         "type": "object",
         "title": "HTTPValidationError"
       },
-      "OwnHelper": {
-        "properties": {
-          "id": {
-            "type": "string",
-            "maxLength": 24,
-            "title": "Id",
-            "default": ""
-          },
-          "name": {
-            "type": "string",
-            "maxLength": 18,
-            "minLength": 1,
-            "title": "Name"
-          },
-          "watch": {
-            "type": "string",
-            "maxLength": 60,
-            "minLength": 3,
-            "title": "Watch"
-          },
-          "fur": {
-            "type": "string",
-            "maxLength": 7,
-            "title": "Fur",
-            "default": "#EF3124"
-          }
-        },
-        "type": "object",
-        "required": [
-          "name",
-          "watch"
-        ],
-        "title": "OwnHelper"
-      },
       "SandboxIn": {
         "properties": {
           "description": {
@@ -1431,31 +1731,6 @@
           "description"
         ],
         "title": "SandboxIn"
-      },
-      "ScheduleIn": {
-        "properties": {
-          "frequency": {
-            "type": "string",
-            "enum": [
-              "off",
-              "now",
-              "day",
-              "week"
-            ],
-            "title": "Frequency"
-          },
-          "timezone": {
-            "type": "string",
-            "maxLength": 80,
-            "title": "Timezone",
-            "default": "UTC"
-          }
-        },
-        "type": "object",
-        "required": [
-          "frequency"
-        ],
-        "title": "ScheduleIn"
       },
       "SessionIn": {
         "properties": {
@@ -1509,36 +1784,6 @@
           "title"
         ],
         "title": "SubmitIn"
-      },
-      "TeamIn": {
-        "properties": {
-          "schedules": {
-            "additionalProperties": {
-              "$ref": "#/components/schemas/ScheduleIn"
-            },
-            "type": "object",
-            "maxProperties": 4,
-            "title": "Schedules"
-          },
-          "ids": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "maxItems": 4,
-            "title": "Ids"
-          },
-          "own": {
-            "items": {
-              "$ref": "#/components/schemas/OwnHelper"
-            },
-            "type": "array",
-            "maxItems": 2,
-            "title": "Own"
-          }
-        },
-        "type": "object",
-        "title": "TeamIn"
       },
       "ValidationError": {
         "properties": {

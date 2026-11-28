@@ -141,10 +141,12 @@ def guard(request: Request):
         return None
     if api_only(request):
         return JSONResponse({"detail": "нужен вход на сайт"}, status_code=401)
-    return RedirectResponse(config.SITE_BASE + "/gate", status_code=302)
+    to_alfi = get_route_path(request.scope) in {"/alfi", "/alfi/", "/news.html"}
+    target = "/gate?view=alfi" if to_alfi else "/gate"
+    return RedirectResponse(config.SITE_BASE + target, status_code=302)
 
 
-def login(request: Request, password: str) -> JSONResponse | RedirectResponse:
+def login(request: Request, password: str, *, to_alfi: bool = False) -> JSONResponse | RedirectResponse:
     ip = security.client_ip(request)
     left = blocked(ip)
     if left:
@@ -158,10 +160,11 @@ def login(request: Request, password: str) -> JSONResponse | RedirectResponse:
     if not ok:
         now_blocked = wrong_password(ip)
         security.log_event(None, "gate_blocked" if now_blocked else "gate_fail", f"ip={ip}")
-        resp = RedirectResponse(config.SITE_BASE + "/gate?e=1", status_code=303)
+        retry = "/gate?e=1&view=alfi" if to_alfi else "/gate?e=1"
+        resp = RedirectResponse(config.SITE_BASE + retry, status_code=303)
         resp.headers["Cache-Control"] = "no-store"
         return resp
-    resp = RedirectResponse(config.SITE_BASE + "/", status_code=303)
+    resp = RedirectResponse(config.SITE_BASE + ("/alfi" if to_alfi else "/"), status_code=303)
     resp.headers["Cache-Control"] = "no-store"
     resp.set_cookie(
         COOKIE, issue(), max_age=config.SITE_COOKIE_TTL_H * 3600, path=config.SITE_BASE or "/",
@@ -170,9 +173,11 @@ def login(request: Request, password: str) -> JSONResponse | RedirectResponse:
     return resp
 
 
-def page(error: bool = False) -> HTMLResponse:
+def page(error: bool = False, *, to_alfi: bool = False) -> HTMLResponse:
     err = '<div class="err">Неверный пароль. Попробуйте ещё раз.</div>' if error else ""
-    return HTMLResponse(GATE_HTML.replace("__ERR__", err), headers={"Cache-Control": "no-store"})
+    action = "api/gate?view=alfi" if to_alfi else "api/gate"
+    html = GATE_HTML.replace("__ACTION__", action).replace("__ERR__", err)
+    return HTMLResponse(html, headers={"Cache-Control": "no-store"})
 
 
 GATE_HTML = """<!doctype html>
@@ -194,7 +199,7 @@ GATE_HTML = """<!doctype html>
     <div class="brand"><i>А</i>Альфа-Бизнес</div>
     <h1>Альфи ждёт вас</h1>
     <p>демо для жюри</p>
-    <form method="post" action="api/gate">
+    <form method="post" action="__ACTION__">
       <label for="p">Пароль</label>
       <input id="p" name="password" type="password" autocomplete="current-password" required autofocus placeholder="пароль">
       <button type="submit">Войти</button>

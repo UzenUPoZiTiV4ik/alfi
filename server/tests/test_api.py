@@ -40,10 +40,10 @@ def test_demo_cookie_and_logout(client, monkeypatch):
 
 def test_verified_cookie_exchange_and_membership(client, auth, monkeypatch):
     assert client.post("/api/auth/cookie", headers=auth()).json() == {"uid": "AAA", "role": "cfo"}
-    assert client.get("/api/team").status_code == 200
+    assert client.get("/api/chats").status_code == 200
     monkeypatch.setattr(security, "verify_company_membership", lambda *_: False)
-    assert client.get("/api/team").status_code == 403
-    assert client.get("/api/team", headers={"Authorization": "Bearer invalid"}).status_code == 401
+    assert client.get("/api/chats").status_code == 403
+    assert client.get("/api/chats", headers={"Authorization": "Bearer invalid"}).status_code == 401
 
 
 @pytest.mark.parametrize("path,method", [("/api/metrics", "get"), ("/api/health", "get"),

@@ -18,6 +18,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 import httpx
+from pydantic_core import from_json
 
 from . import config, db, security
 
@@ -179,6 +180,23 @@ def _reservation(body: dict, deep: bool):
         _slots.release()
 
 
+def _body(messages, model, *, purpose='chat', max_tokens=1500, temperature=0.3, json_mode=False,
+          tools=None, reasoning=None, reasoning_effort=None, **_):
+    enabled = config.reasoning_enabled(purpose, reasoning)
+    effort = config.reasoning_effort_for(purpose, reasoning_effort) if enabled else ''
+    headroom = {'low': 1024, 'medium': 2048, 'high': 3072}.get(effort, 2048)
+    body = {'model': model, 'messages': messages, 'temperature': temperature,
+            'max_tokens': min(max_tokens + headroom, 8192) if enabled and max_tokens < 6000 else max_tokens,
+            'reasoning': {'enabled': enabled}}
+    if effort:
+        body['reasoning']['effort'] = effort
+    if json_mode:
+        body['response_format'] = {'type': 'json_object'}
+    if tools:
+        body.update(tools=tools, tool_choice='auto')
+    return body
+
+
 def chat(
     messages: list[dict],
     *,
@@ -194,6 +212,7 @@ def chat(
     deep: bool = False,
     reasoning: bool | None = None,
     reasoning_effort: str | None = None,
+    single_attempt: bool = False,
 ) -> dict:
     """Один вызов модели. Возвращает {content, tool_calls, usage, cost, model, ms}.
 
@@ -206,26 +225,14 @@ def chat(
     primary = model or config.MODELS[role]
     chain = [primary] + ([config.MODELS["fallback"]] if primary != config.MODELS["fallback"] and role != "vision" else [])
     use_reasoning = config.reasoning_enabled(purpose, reasoning)
-    effort = config.reasoning_effort_for(purpose, reasoning_effort) if use_reasoning else ""
-    headroom = {"low": 1024, "medium": 2048, "high": 3072}.get(effort, 2048)
-    eff_max_tokens = min(max_tokens + headroom, 8192) if use_reasoning and max_tokens < 6000 else max_tokens
     last_err = ""
-    for mi, m in enumerate(chain):
+    for mi, m in enumerate(chain[:1] if single_attempt else chain):
         if m not in config.ALLOWED_MODELS:
             raise LLMError(f"Модель {m} не из списка кейса")
         # На запасной модели всегда выключаем reasoning для максимальной надёжности и скорости
-        m_reasoning = False if mi > 0 else use_reasoning
-        m_effort = effort if m_reasoning else ""
-        body: dict[str, Any] = {
-            "model": m, "messages": messages, "max_tokens": eff_max_tokens, "temperature": temperature,
-            "reasoning": {"enabled": True, "effort": m_effort} if (m_reasoning and m_effort) else {"enabled": m_reasoning},
-        }
-        if json_mode:
-            body["response_format"] = {"type": "json_object"}
-        if tools:
-            body["tools"] = tools
-            body["tool_choice"] = "auto"
-        for attempt in range(2):
+        body = _body(messages, m, purpose=purpose, max_tokens=max_tokens, temperature=temperature, json_mode=json_mode,
+                     tools=tools, reasoning=use_reasoning and not mi, reasoning_effort=reasoning_effort)
+        for attempt in range(1 if single_attempt else 2):
             t0 = time.time()
             with _reservation(body, deep) as claim:
                 try:
@@ -238,7 +245,8 @@ def chat(
                     if r.status_code >= 500 or r.status_code == 429:
                         last_err = f"{r.status_code} {r.text[:200]}"
                         _log(claim, purpose, m, run_id, {}, ms, False, last_err)
-                        time.sleep(1.5 * (attempt + 1))
+                        if not single_attempt:
+                            time.sleep(1.5 * (attempt + 1))
                         continue
                     if r.status_code >= 400:
                         last_err = f"{r.status_code} {r.text[:300]}"
@@ -342,6 +350,8 @@ def chat_json(messages: list[dict], **kw) -> tuple[Any, dict]:
     try:
         return parse_json(r["content"]), r
     except ValueError:
+        if kw.get('single_attempt'):
+            raise
         # ответ обрезан по max_tokens: повтор дал бы тот же обрыв, поэтому чиним хвост
         if (r["usage"].get("completion_tokens") or 0) >= kw.get("max_tokens", 1500) - 5:
             t = _FENCE.sub("", r["content"].strip())
@@ -357,3 +367,90 @@ def chat_json(messages: list[dict], **kw) -> tuple[Any, dict]:
                               {"role": "user", "content": "Ответ не является валидным JSON. Верни только JSON по схеме."}], **kw)
         r2["cost"] += r["cost"]
         return parse_json(r2["content"]), r2
+
+
+def parse_partial_json(text: str) -> dict | None:
+    """Читает недописанный JSON: начатые строки остаются, оборванные ключи и escape-последовательности отбрасываются."""
+    raw = _FENCE.sub('', text.strip())
+    if not raw.startswith('{'):
+        return None
+    try:
+        obj = from_json(raw, allow_partial='trailing-strings')
+    except ValueError:
+        return None
+    return obj if isinstance(obj, dict) else None
+
+
+def chat_json_stream(messages: list[dict], *, on_partial=None, throttle_ms=150, **kw) -> tuple[Any, dict]:
+    if not config.LLM_API_KEY:
+        raise LLMError('LLM_API_KEY не задан')
+    model = kw.get('model') or config.MODELS[kw.get('role', 'agent')]
+    if model not in config.ALLOWED_MODELS:
+        raise LLMError(f'Модель {model} не из списка кейса')
+    options = {**kw, 'model': model, 'json_mode': True}
+    body = _body(messages, **options)
+    body.update(stream=True, stream_options={'include_usage': True})
+    headers = {'Authorization': f'Bearer {config.LLM_API_KEY}'}
+    purpose = kw.get('purpose', 'chat')
+    spent = 0.0
+    for include_usage in (True, False):
+        if not include_usage:
+            body.pop('stream_options')
+        with _reservation(body, kw.get('deep', False)) as claim:
+            started = time.monotonic()
+            last_emit = float('-inf')
+            previous = None
+            usage = {}
+            content = ''
+            paid = False
+            ended = False
+            try:
+                with client().stream('POST', f'{config.LLM_BASE_URL}/chat/completions', json=body, headers=headers,
+                                     timeout=kw.get('timeout') or config.LLM_TIMEOUT) as response:
+                    response.raise_for_status()
+                    paid = True
+                    for line in response.iter_lines():
+                        if not line.startswith('data:'):
+                            continue
+                        data = line[5:].strip()
+                        if data == '[DONE]':
+                            ended = True
+                            break
+                        chunk = json.loads(data)
+                        if not isinstance(chunk, dict) or chunk.get('error'):
+                            raise ValueError('Шлюз прервал поток')
+                        usage = chunk.get('usage') or usage
+                        choice = (chunk.get('choices') or [{}])[0]
+                        ended |= choice.get('finish_reason') == 'stop'
+                        delta = (choice.get('delta') or {}).get('content')
+                        if not delta:
+                            continue
+                        content += delta
+                        now = time.monotonic()
+                        if on_partial and now - last_emit >= throttle_ms / 1000:
+                            partial = parse_partial_json(content)
+                            if partial and partial != previous:
+                                previous = partial
+                                last_emit = now
+                                try:
+                                    on_partial(partial)
+                                except Exception:  # ошибка получателя не должна повторять оплаченный запрос
+                                    pass
+                if not ended:
+                    raise ValueError('Поток закрыт до окончания ответа')
+                obj = json.loads(_FENCE.sub('', content.strip()))
+                if not isinstance(obj, dict):
+                    raise ValueError('Ожидался JSON-объект')
+            except (httpx.HTTPError, ValueError, TypeError, AttributeError, IndexError) as err:
+                ms = int((time.monotonic() - started) * 1000)
+                spent += _log(claim, purpose, model, kw.get('run_id'), usage or ({'cost': claim[1]} if paid else {}), ms, False, str(err))
+                if include_usage and isinstance(err, httpx.HTTPStatusError) and err.response.status_code in (400, 422):
+                    continue
+                break
+            ms = int((time.monotonic() - started) * 1000)
+            cost = _log(claim, purpose, model, kw.get('run_id'), usage, ms, True)
+            return obj, {'content': content, 'tool_calls': [], 'usage': usage, 'cost': spent + cost, 'model': model,
+                         'ms': ms, 'fallback': False, 'reasoning': body['reasoning']['enabled']}
+    # Слот и бронь потока уже освобождены, дальше обычная цепочка повторов и запасных моделей.
+    obj, meta = chat_json(messages, **kw)
+    return obj, {**meta, 'cost': meta['cost'] + spent, 'stream_fallback': True}

@@ -114,16 +114,17 @@ def test_exa_counts_network_even_for_same_key_and_errors(monkeypatch):
     monkeypatch.setattr(config, "EXA_API_KEY", "test")
     monkeypatch.setattr(config, "EXA_DAILY_LIMIT", 3)
     monkeypatch.setattr(httpx, "post", post)
-    exa.search("зерно")
-    exa.search("зерно")
+    page = ["https://example.ru/news/1"]
+    exa.contents(page)
+    exa.contents(page)
     assert exa.used_today() == 1
-    exa.search("зерно", ttl_h=0)
+    exa.contents(page, ttl_h=0)
     assert db.q1("SELECT COUNT(*) AS n FROM exa_cache")["n"] == 1
     with pytest.raises(httpx.HTTPStatusError):
-        exa.search("зерно", ttl_h=0)
+        exa.contents(page, ttl_h=0)
     assert exa.used_today() == 3
     with pytest.raises(exa.ExaLimit):
-        exa.search("зерно", ttl_h=0)
+        exa.contents(page, ttl_h=0)
     assert len(called) == 3
 
 
@@ -148,9 +149,15 @@ def test_exa_uses_proxy_when_configured(monkeypatch):
     monkeypatch.setattr(config, "EXA_API_KEY", "test")
     monkeypatch.setattr(config, "EXA_PROXY", "http://127.0.0.1:17890")
     monkeypatch.setattr(httpx, "Client", FakeClient)
-    assert exa.search("зерно") == []
+    assert exa.contents(["https://example.ru/news/1"]) == []
     assert seen["proxy"] == "http://127.0.0.1:17890"
-    assert seen["url"].endswith("/search")
+    assert seen["url"].endswith("/contents")
+
+
+def test_exa_search_is_not_allowed():
+    assert not hasattr(exa, "search")
+    with pytest.raises(ValueError):
+        exa._call("/search", {"query": "зерно"}, ttl_h=0)
 
 
 def test_second_worker_shares_reservations_and_active_run(monkeypatch, article):
@@ -185,7 +192,7 @@ def test_concurrent_exa_admission(monkeypatch):
 
     def query(index):
         try:
-            exa.search(f"query {index}")
+            exa.contents([f"https://example.ru/news/{index}"])
             return True
         except exa.ExaLimit:
             return False

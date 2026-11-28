@@ -12,7 +12,7 @@ from anyio.from_thread import start_blocking_portal
 os.environ.update(SESSION_SECRET="s" * 40, ALFI_DEMO_MODE="0", LLM_API_KEY="", EXA_API_KEY="", EXA_PROXY="",
                   INGEST_INTERVAL_MIN="0", INGEST_ON_START="0", ADMIN_API_TOKEN="", SITE_PASSWORD="", SITE_BASE="")
 
-from app import config, db, main, profile, ranking, search, security, team
+from app import config, db, main, profile, ranking, search, security
 
 
 @pytest.fixture(autouse=True)
@@ -29,7 +29,6 @@ def isolated_db(tmp_path, monkeypatch):
     db.init()
     db.exmany("INSERT INTO companies(uid,sector,okved,okved_name,revenue,region) VALUES(?,?,?,?,?,?)",
               [(uid, "agro", "01", "Зерно", 2e10, "Москва") for uid in ("AAA", "BBB")])
-    monkeypatch.setattr(team, "ensure_ai", lambda *_: None)
     monkeypatch.setattr(ranking, "start_triage", lambda *_: None)
 
     def no_network(*args, **kwargs):

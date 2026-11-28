@@ -55,7 +55,7 @@ def legacy_score(n: dict, p: dict, role: str, now_dt: datetime) -> float:
     materiality = 0.55 + 0.15 * min(5, mat)
     age_h = max(0.0, (now_dt - datetime.fromisoformat(n["published"])).total_seconds() / 3600)
     recency = 0.5 + 0.5 * math.exp(-age_h / 72)
-    trust = 0.75 + 0.25 * SOURCE_TRUST.get(n["source_id"] or "exa", 0.6)
+    trust = 0.75 + 0.25 * SOURCE_TRUST.get(n["source_id"] or "web", 0.6)
     cluster = 1.0
     return base * materiality * recency * trust * cluster
 

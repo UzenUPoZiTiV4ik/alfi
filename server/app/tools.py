@@ -10,7 +10,7 @@ import time
 from datetime import datetime, timezone
 from typing import Any, Callable
 
-from . import db, exa, news, profile, search, security
+from . import db, news, profile, search, security, webpage
 from .profile import bn
 from .security import allowed, can_access_kb_doc, wrap_untrusted
 from .taxonomy import FACTORS, SECTORS
@@ -25,7 +25,7 @@ SCHEMAS: dict[str, dict] = {
                             "parameters": {"type": "object", "properties": {}, "required": []}},
     "get_linked_companies": {"description": "Компании, связанные с клиентом через общих физлиц.",
                              "parameters": {"type": "object", "properties": {}, "required": []}},
-    "search_news": {"description": "Поиск по собранным новостям (RSS и Exa) за последние дни.",
+    "search_news": {"description": "Поиск по собранным новостям из RSS-лент за последние дни.",
                     "parameters": {"type": "object", "properties": {"query": {"type": "string", "minLength": 3, "maxLength": 200},
                                                                     "days": {"type": "integer", "minimum": 1, "maximum": 30}}, "required": ["query"]}},
     "get_news": {"description": "Полный текст новости по id и другие источники того же события.",
@@ -37,9 +37,7 @@ SCHEMAS: dict[str, dict] = {
                                              "required": ["query"]}},
     "get_bank_forecasts": {"description": "Прогнозы Альфа-Банка по показателю (ставка, инфляция, курс, ВВП и т.п.).",
                            "parameters": {"type": "object", "properties": {"indicator": {"type": "string", "minLength": 2, "maxLength": 80}}, "required": ["indicator"]}},
-    "web_search": {"description": "Поиск в интернете через Exa, когда в новостях мало деталей. Не больше двух раз за разбор.",
-                   "parameters": {"type": "object", "properties": {"query": {"type": "string", "minLength": 3, "maxLength": 200}}, "required": ["query"]}},
-    "fetch_page": {"description": "Текст страницы по URL (Exa contents), чтобы прочитать первоисточник целиком.",
+    "fetch_page": {"description": "Текст страницы по URL из источников новости, чтобы прочитать первоисточник целиком.",
                    "parameters": {"type": "object", "properties": {"url": {"type": "string", "minLength": 8, "maxLength": 500}}, "required": ["url"]}},
 }
 
@@ -183,7 +181,9 @@ def _links(ctx: dict, a: dict) -> dict:
 
 
 def _search_news(ctx: dict, a: dict) -> dict:
-    res = search.search_news(a["query"], k=6, days=a.get("days", 14), exclude=ctx.get("exclude_news"), uid=ctx["uid"])
+    fast = bool(ctx.get('fast_background'))
+    res = search.search_news(a["query"], k=4 if fast else 6, days=a.get("days", 14), exclude=ctx.get("exclude_news"),
+                             uid=ctx["uid"], headline_first=fast)
     items = [{"id": r["id"], "kind": "news", "title": r["title"], "text": r["text"][:1000], "source": r["source"],
               "url": r.get("url"), "published": r["published"]} for r in res]
     return {"summary": f"Найдено {len(items)} новостей по «{a['query']}»", "items": items}
@@ -232,37 +232,30 @@ def _forecasts(ctx: dict, a: dict) -> dict:
     return {"summary": f"Прогнозы банка: {len(items)}", "items": items}
 
 
-def _web(ctx: dict, a: dict) -> dict:
-    if ctx.get("web_calls", 0) >= ctx.get("web_limit", 2):
-        raise ToolError("лимит web_search на разбор исчерпан")
-    ctx["web_calls"] = ctx.get("web_calls", 0) + 1
-    res = exa.search(a["query"], num=5, text_chars=1500, ttl_h=12)
-    items = []
-    for i, r in enumerate(res):
-        if not r["url"]:
-            continue
-        items.append({"id": f"web:{news.nid(r['url'])}", "kind": "web", "title": news.clean_title(r["title"]),
-                      "text": news.clean_text(r["text"])[:1400], "url": r["url"], "source": news.source_of_url(r["url"])[1],
-                      "published": r["published"]})
-    return {"summary": f"Exa: {len(items)} страниц по «{a['query']}»", "items": items}
-
-
 def _fetch(ctx: dict, a: dict) -> dict:
     try:
         url = security.validate_public_url(a["url"], resolve_dns=True)
     except ValueError as exc:
         security.log_event(ctx.get("uid"), "ssrf_blocked", f"fetch_page url={str(a.get('url', ''))[:200]}")
         raise ToolError(str(exc)) from exc
-    res = exa.contents([url], chars=4000)
-    items = [{"id": f"web:{news.nid(r['url'] or url)}", "kind": "web", "title": news.clean_title(r["title"]),
-              "text": news.clean_text(r["text"])[:3500], "url": r["url"] or url, "source": news.source_of_url(url)[1]} for r in res]
+    # Сначала напрямую, Exa только если сайт закрыт антиботом
+    page = webpage.read(url, chars=4000)
+    page_url = page["url"] or url
+    items = [{
+        "id": f"web:{news.nid(page_url)}",
+        "kind": "web",
+        "title": news.clean_title(page["title"]),
+        "text": news.clean_text(page["text"])[:3500],
+        "url": page_url,
+        "source": news.source_of_url(url)[1],
+    }]
     return {"summary": f"Страница прочитана: {len(items[0]['text']) if items else 0} символов", "items": items}
 
 
 IMPL: dict[str, Callable[[dict, dict], dict]] = {
     "get_company_profile": _profile, "get_counterparties": _counterparties, "get_group_structure": _group,
     "get_linked_companies": _links, "search_news": _search_news, "get_news": _get_news, "search_bank_analytics": _bank,
-    "get_bank_forecasts": _forecasts, "web_search": _web, "fetch_page": _fetch,
+    "get_bank_forecasts": _forecasts, "fetch_page": _fetch,
 }
 
 

@@ -298,6 +298,28 @@ def feature_map(p: dict) -> dict[str, dict]:
     return {f["id"]: f for f in p["features"]}
 
 
+def calc_hints(company: dict) -> str:
+    def rub(amount):
+        return f'{amount:,.0f} ₽'.replace(',', ' ')
+
+    lines = []
+    if company.get('revenue') is not None:
+        annual = company['revenue'] / 100
+        lines.append(f'1% выручки = {rub(annual)}/год ({rub(annual / 12)}/мес)')
+    payments = []
+    for side, name in [('suppliers', 'закупки'), ('customers', 'продажи')]:
+        data = company.get(side) or {}
+        if not data.get('total'):
+            continue
+        hint = f"{name}: оборот {rub(data['total'])}, 1% = {rub(data['total'] / 100)}"
+        if data.get('top'):
+            hint += f", крупнейший внешний контрагент {rub(data['top'][0]['amount'])}"
+        payments.append(hint)
+    if payments:
+        lines.append('; '.join(payments))
+    return '\n'.join(lines)
+
+
 def brief(p: dict, top_factors: int = 6) -> str:
     """Компактный текст профиля для промпта модели (без внутренних коэффициентов)."""
     lines = [f"Компания {p['uid']}: {p['title']}."]

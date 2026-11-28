@@ -70,7 +70,10 @@ def test_gate_and_company_session(client, monkeypatch, prefix):
     login = client.post(prefix + "/api/gate", data={"password": "пароль"})
     assert login.headers["location"] == prefix + "/"
     assert "alfi_gate" in login.cookies
-    assert 'src="js/alfi.js?v=1.4.2"' in client.get(prefix + "/").text
+    home = client.get(prefix + "/").text
+    assert '<a class="deadline-news__all" href="alfi">' in home
+    assert 'overview-news' not in home
+    assert 'id="aFeed"' in client.get(prefix + "/alfi").text
     assert client.get(prefix + "/js/modules/chat.js").status_code == 200
     assert client.get(prefix + "/api/me").status_code == 401
     session = client.post(prefix + "/api/session", json={"uid": "AAA", "role": "cfo"})
@@ -79,3 +82,16 @@ def test_gate_and_company_session(client, monkeypatch, prefix):
     client.post(prefix + "/api/auth/logout")
     assert client.get(prefix + "/api/me").status_code == 401
     assert client.get(prefix + "/").status_code == 200
+
+
+def test_alfi_direct_link_after_gate(client, monkeypatch):
+    from app import config
+
+    monkeypatch.setattr(config, "SITE_PASSWORD", "test-password")
+    gate_url = client.get("/alfi").headers["location"]
+    assert 'action="api/gate?view=alfi"' in client.get(gate_url).text
+    login = client.post("/api/gate?view=alfi", data={"password": "test-password"})
+    assert login.headers["location"] == "/alfi"
+    assert 'id="aFeed"' in client.get("/alfi").text
+    for alias in ("/news.html", "/alfi/"):
+        assert client.get(alias + "?tab=risk").headers["location"] == "/alfi?tab=risk"

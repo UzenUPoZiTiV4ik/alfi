@@ -7,19 +7,23 @@ base  = 0.62 * sector + 0.58 * factor + subsector + geo
 from __future__ import annotations
 
 import math
+import logging
 import re
 import threading
+import time
 from datetime import date, datetime, timedelta, timezone
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import BaseModel, Field, ValidationError, field_validator
+from pydantic import BaseModel, Field, ValidationError, field_validator, model_validator
 
-from . import config, dates, db, feedback, llm, news, nlp, profile, search
-from .security import wrap_untrusted
+from . import config, dates, db, deadlines, feedback, kb, llm, news, nlp, profile, search
+from .security import can_access_kb_doc, wrap_untrusted
 from .taxonomy import (
-    AREAS, EVENT_TYPE_WEIGHT, FACTOR_AREAS, FACTORS, ICON_IDS, ICONS, MACRO_FACTORS, MARKET_DIGEST_WORDS,
-    MEGA_REGIONS, ROLES, SECTORS, SELLER_OF, SOURCE_TRUST, TOPICS, count_hits, icon_for, icon_label, sector_label,
+    AREAS, BROAD_MACRO_FACTORS, EVENT_TYPE_WEIGHT, FACTOR_AREAS, FACTORS, FOREIGN_MARKERS,
+    GLOBAL_COMMODITY_MARKERS, ICON_IDS, ICONS, MACRO_FACTORS, MARKET_DIGEST_WORDS,
+    MEGA_REGIONS, ROLES, RUSSIA_MARKERS, SECTORS, SELLER_OF, SOURCE_TRUST, TOPICS,
+    count_hits, icon_for, icon_label, sector_label,
 )
 
 CHANCE_WORDS = ["снижени ставк", "снизил ставк", "снизит ставк", "субсид", "льгот", "господдержк", "поддержк бизнес", "рост спрос",
@@ -29,8 +33,22 @@ RISK_WORDS = ["повышени ставк", "повысил ставк", "са�
               "повышени налог", "ужесточ", "огранич", "дефицит", "убыт", "подорожа", "рост издерж", "просрочк", "ослаблени рубл", "укреплени рубл"]
 
 # Калиброванная шкала значимости события (1=мелкая заметка .. 5=решение ЦБ/закон/шок отрасли)
-MAT_WEIGHT: dict[int, float] = {1: 0.45, 2: 0.68, 3: 1.00, 4: 1.32, 5: 1.60}
+MAT_WEIGHT: dict[int, float] = {1: 0.35, 2: 0.60, 3: 1.00, 4: 1.42, 5: 1.85}
 _YEAR_RX = re.compile(r"\b(20\d{2})\b")
+_OFFICIAL_ACT_RX = re.compile(
+    r"(?:постановлен\w*\s+(?:правительств|конституционн|верховн)|приказ\s+мин|указ\s+президент"
+    r"|(?:правительств\w*|кабмин\w*|росси\w*)\s+(?:запрети|ограничи|обнули|утверди|установи|продли|ввел)"
+    r"|(?:госдум\w*|г\s*д|совфед\w*|совет\s+федерац\w*)\s+(?:приня|одобри|отмени|увеличи|утверди)"
+    r"|(?:цб|банк\s+росс\w*)\s+(?:сохрани|повыси|снизи|предупреди|ужесточи|смягчи)"
+    r"|налогов\w*\s+изменен\w*)",
+    re.I,
+)
+_FAR_HORIZON_RX = re.compile(r"(?:\bчерез\s+год\b|\bк\s+20(?:2[89]|3\d)\b|\bдо\s+20(?:3\d)\b)", re.I)
+_FEDERAL_TITLE_RX = re.compile(
+    r"(?:\bрф\b|росси|федеральн|госдум|совфед|совет\s+федерац|правительств|кабмин|цб\b|банк\s+росс"
+    r"|минфин|фнс|фас|минстрой|минсельхоз|минтранс|минпромторг|минэк|минэнерго|путин|мишустин|набиуллин|еаэс|кс\s+рф|верховн\s+суд)",
+    re.I,
+)
 
 
 def now() -> datetime:
@@ -68,6 +86,24 @@ class TriageArea(BaseModel):
     impact: Literal["negative", "positive", "mixed"] | None = None
 
 
+# Модель иногда ставит relevant=true, но сама пишет «прямого эффекта нет». Такие оценки считаем отказом.
+_NO_EFFECT_PHRASE = (
+    r"(?:нет|без)\s+(?:прямого\s+|заметного\s+|существенного\s+)?(?:эффекта|влияния|воздействия)"
+    r"|(?:прямого\s+)?(?:эффекта|влияния|воздействия)\s+нет"
+    r"|нулев\w*\s+(?:эффект|влияни)"
+)
+_NO_EFFECT_IMPACT = re.compile(rf"{_NO_EFFECT_PHRASE}|не\s+(?:влияет|касается|затрагивает)", re.I)
+_NO_EFFECT_HEADLINE = re.compile(rf"{_NO_EFFECT_PHRASE}|не\s+(?:касается|затрагивает)\s+компани", re.I)
+_HAS_DIGIT = re.compile(r"\d")
+
+
+def states_no_effect(impact: str, headline: str) -> bool:
+    # Оценка с цифрами это реальный расчёт, даже если в ней есть оговорка «не влияет на ...»
+    impact_denies = bool(_NO_EFFECT_IMPACT.search(impact)) and not _HAS_DIGIT.search(impact)
+    headline_denies = bool(_NO_EFFECT_HEADLINE.search(headline))
+    return impact_denies or headline_denies
+
+
 class TriageItem(DatedItem):
     i: int = Field(ge=1)
     headline: str = Field(min_length=1)
@@ -85,11 +121,21 @@ class TriageItem(DatedItem):
     # Оценка AI «в теории»: сколько событие может стоить или принести компании (₽, % выручки, люди, дни)
     impact: str = ""
     icon: str = ""
+    bank_ref_id: str = ""
+    bank_note: str = ""
 
     @field_validator("impact", mode="before")
     @classmethod
     def short_impact(cls, value):
         return str(value or "").strip()[:90]
+
+    @model_validator(mode="after")
+    def reject_no_effect(self):
+        # Срабатывает и на старых записях из БД, поэтому кэш триажа перепрогонять не нужно
+        if self.relevant and states_no_effect(self.impact, self.headline):
+            self.relevant = False
+            self.impact = ""
+        return self
 
     @field_validator("icon", mode="before")
     @classmethod
@@ -199,6 +245,22 @@ def _is_retro_title(title: str, ref_year: int) -> bool:
     return bool(years) and max(years) < ref_year
 
 
+_TRADE_LIMIT = re.compile(r"\b(?:запрет|огранич|пошлин|квот)\w*", re.I)
+_CROP = re.compile(r"\b(?:гречих|гречк|пшениц|ячмен|кукуруз|зерн)\w*", re.I)
+
+
+def event_sectors(article: dict) -> list[str]:
+    extraction = article.get('extract') or {}
+    explicit = [sector for sector in extraction.get('sectors') or [] if sector in SECTORS]
+    if explicit:
+        return explicit
+    # У коротких копий постановления нередко нет ни LLM-разметки, ни отраслевых тегов.
+    title = article.get('title') or ''
+    if _TRADE_LIMIT.search(title) and _CROP.search(title):
+        return ['agro']
+    return []
+
+
 def score(n: dict, p: dict, role: str, w: dict[str, float]) -> dict | None:
     secs, facs, ext = _news_signals(n)
     if ext and ext.get("business") is False and not n.get("user_uid"):
@@ -253,48 +315,99 @@ def score(n: dict, p: dict, role: str, w: dict[str, float]) -> dict | None:
     ev_type = (ext.get("event_type") or "").strip().lower()
     ev_scope = (ext.get("scope") or "").strip().lower()
     ev_mult = EVENT_TYPE_WEIGHT.get(ev_type, 0.92) if ev_type else 1.0
+    title = n.get("title") or ""
+    summary = ext.get("summary") or ""
+    head_text = f"{title} {summary[:260]}"
+    if _OFFICIAL_ACT_RX.search(title):
+        ev_mult = max(ev_mult, 1.20)
 
-    # Оценка релевантности масштаба: частные и чужие отраслевые события не должны обгонять макро и свою отрасль
+    # Оценка релевантности масштаба: частные, зарубежные и чужие отраслевые события не должны обгонять макро и свою отрасль
     scope_mult = 1.0
-    ext_secs = [s for s in (ext.get("sectors") or []) if s in SECTORS]
+    ext_secs = event_sectors(n)
+    ext_sec_set = set(ext_secs)
+    has_broad_macro = bool((set(facs) | ({main} if main else set())) & BROAD_MACRO_FACTORS)
+    # Общероссийское макро часто получает в разметке сектор finance (ЦБ, налоги, инфляция, кредиты) - это касается всех отраслей
+    macro_finance_only = (
+        ev_scope == "macro"
+        and bool(ext_sec_set)
+        and (ext_sec_set <= {"finance"} or (ext_sec_set <= {"finance", "retail"} and "tax" in facs))
+        and has_broad_macro
+        and (mat >= 4 or ev_type in ("решение регулятора", "закон") or _OFFICIAL_ACT_RX.search(title))
+    )
     is_macro_event = (
         (ev_scope == "macro" and not ext_secs)
+        or macro_finance_only
         or (not ev_scope and not ext_secs and main in MACRO_FACTORS and (ev_type in ("решение регулятора", "закон") or mat >= 4))
     )
-    if ev_scope == "lifestyle":
-        scope_mult *= 0.30
+    if ext_secs and p['sector'] not in ext_secs and not macro_finance_only:
+        # Сектор контрагента и общий фактор ВЭД не доказывают, что клиент работает с этим товаром.
+        scope_mult *= 0.08
+    elif ev_scope == "lifestyle":
+        scope_mult *= 0.22
+    elif ev_scope == "company_specific":
+        if sector >= 0.4:
+            # Крупный инцидент (банкротство игрока отрасли) важнее рядовых сделок и отчётности чужих компаний
+            scope_mult *= 0.88 if (ev_type == "инцидент" and mat >= 3) else 0.58
+        elif not is_macro_event:
+            scope_mult *= 0.18
     elif sector < 0.20 and (ext_secs or secs) and not is_macro_event:
         # Новость про чужую отрасль (например, акциз на напитки для топливщика или ипотека для зернотрейдера)
-        scope_mult *= 0.20 if ev_scope == "company_specific" else 0.25
+        scope_mult *= 0.25
     elif sector < 0.20 and not is_macro_event and mat <= 2:
         scope_mult *= 0.55
 
-    if p["sector"] != "finance" and count_hits(n.get("title", ""), MARKET_DIGEST_WORDS) > 0 and mat <= 4:
-        scope_mult *= 0.52
+    if p["sector"] != "finance" and count_hits(title, MARKET_DIGEST_WORDS) > 0 and mat <= 4:
+        scope_mult *= 0.50
 
     ref_now = now()
-    if _is_retro_title(n.get("title", ""), ref_now.year) and ev_type not in ("решение регулятора", "закон") and mat <= 3:
+    if _is_retro_title(title, ref_now.year) and ev_type not in ("решение регулятора", "закон") and mat <= 3:
+        scope_mult *= 0.78
+
+    # Зарубежные внутренние события без привязки к РФ и странам ВЭД компании уходят вниз
+    hit_c = [c for c in p["countries"] if c in (n["tags"].get("countries") or [])]
+    news_regs = n["tags"].get("regions") or []
+    head_regs = [r for r in news_regs if count_hits(head_text, [r]) > 0]
+    has_ru_head = bool(head_regs) or count_hits(head_text, RUSSIA_MARKERS) > 0
+    has_foreign_title = count_hits(title, FOREIGN_MARKERS) > 0
+    has_foreign_head = has_foreign_title or count_hits(head_text, FOREIGN_MARKERS) > 0
+    if has_foreign_head and not has_ru_head and not hit_c:
+        is_global_price = (
+            ev_type == "цены"
+            and p["sector"] in ("fuel", "metals", "agro")
+            and count_hits(head_text, GLOBAL_COMMODITY_MARKERS) > 0
+        )
+        scope_mult *= 0.65 if is_global_price else 0.14
+    elif head_regs and p["region_stem"] and p["region_stem"] not in head_regs:
+        # Локальные события чужого региона РФ не должны обгонять федеральные законы и события своего региона
+        if ev_scope != "macro" and not _FEDERAL_TITLE_RX.search(title):
+            is_mega_other = any(r in MEGA_REGIONS for r in head_regs)
+            scope_mult *= 0.74 if is_mega_other else 0.62
+
+    # Далёкие планы (2028-2035 / «через год») приглушаем относительно событий, действующих сейчас, кроме принятых законов
+    if _FAR_HORIZON_RX.search(title) and ev_type not in ("закон", "решение регулятора") and not _OFFICIAL_ACT_RX.search(title):
         scope_mult *= 0.78
 
     # Гео-бонус: для столичных регионов мягче, и срабатывает только при наличии отраслевой/факторной связи
     geo = 0.0
-    if p["region_stem"] and p["region_stem"] in (n["tags"].get("regions") or []):
+    if p["region_stem"] and p["region_stem"] in news_regs:
         if sector >= 0.35 or (factor >= 0.42 and scope_mult >= 0.8):
             reg_w = 0.06 if p["region_stem"] in MEGA_REGIONS else 0.20
             geo += reg_w
             reasons.append({"text": f"ваш регион: {p['region']}", "feat": "feat:region", "w": reg_w})
-    hit_c = [c for c in p["countries"] if c in (n["tags"].get("countries") or [])]
     if hit_c and scope_mult >= 0.75 and (set(contrib) & {"trade", "fx", "logistics"} or sector >= 0.6):
         geo += 0.30
         reasons.append({"text": f"страна вашей ВЭД: {', '.join(c.title() for c in hit_c[:3])}", "feat": "feat:fts", "w": 0.30})
 
     base = 0.62 * sector + 0.58 * factor + subsector + geo
+    if is_macro_event and scope_mult >= 0.8 and mat >= 4 and base < 0.30 and (factor >= 0.20 or _OFFICIAL_ACT_RX.search(title)):
+        # Общероссийское макро (бюджет, налоговый закон) не должно отсекаться из-за пустых отраслевых тегов
+        base = 0.30
     materiality = MAT_WEIGHT.get(mat, 1.0)
     pub_dt = dates.parse_utc_safe(n.get("published"), ref_now - timedelta(hours=48))
     age_h = max(0.0, (ref_now - pub_dt).total_seconds() / 3600)
-    recency = 0.55 + 0.45 * math.exp(-age_h / 72)
-    trust = 0.78 + 0.22 * SOURCE_TRUST.get(n["source_id"] or "exa", 0.62)
-    cluster = 1 + min(0.28, 0.09 * (n.get("n_sources", 1) - 1))
+    recency = 0.76 + 0.24 * math.exp(-age_h / 72)
+    trust = 0.78 + 0.22 * SOURCE_TRUST.get(n["source_id"] or "web", 0.62)
+    cluster = 1 + min(0.18, 0.06 * (n.get("n_sources", 1) - 1))
     fb = 1.0
     for k in {f"factor:{main}"} | {f"sector:{s}" for s in secs} | {r["feat"] for r in reasons}:
         fb *= w.get(k, 1.0)
@@ -335,9 +448,12 @@ def areas_for(factors: list[str], p: dict, reasons: list[dict]) -> list[dict]:
 
 
 # ---------- Кандидаты ----------
-def candidates(uid: str | None, days: int = 5, picks: list[str] | None = None) -> list[dict]:
+def candidates(uid: str | None, days: int = 5, picks: list[str] | None = None, *, only_ids: list[str] | None = None) -> list[dict]:
     since = (now() - timedelta(days=days)).isoformat()
     visible, args = db.news_visibility_clause(uid, "n")
+    if only_ids is not None:
+        visible += " AND n.id IN (SELECT value FROM json_each(?))"
+        args = (*args, db.j(only_ids))
     if picks is not None:
         visible += " AND (n.id IN (SELECT value FROM json_each(?)) OR n.user_uid=?)"
         args = (*args, db.j(picks), uid)
@@ -380,12 +496,15 @@ _KIND_PRIORITY: dict[str, int] = {"risk": 2, "mixed": 1, "chance": 0}
 
 
 def _feed_sort_key(it: dict) -> tuple:
-    """Сначала срочные риски, затем остальные срочные (mixed -> chance), потом обычные по score, нерелевантные внизу."""
+    """Сначала срочные риски, затем остальные срочные (mixed -> chance), затем важные (urgency=2),
+    ниже - к сведению (urgency=1), нерелевантные в самом низу."""
     if it["relevant"] is False:
         tier, kind_pri = 0, 0
     elif it["urgency"] >= 3:
-        tier = 3 if it["kind"] == "risk" else 2
+        tier = 4 if it["kind"] == "risk" else 3
         kind_pri = _KIND_PRIORITY.get(it["kind"], 0)
+    elif it["urgency"] == 2:
+        tier, kind_pri = 2, 0
     else:
         tier, kind_pri = 1, 0
     return (-tier, -kind_pri, -it["score"])
@@ -403,22 +522,27 @@ def _select(uid: str, role: str, p: dict, pool: list[dict], states: dict, size: 
         s = score(n, p, role, w)
         if s and (s["score"] >= config.FEED_THRESHOLD or n["user_uid"]):
             scored.append((n, s))
+
     def _cand_key(pair):
         n, s = pair
         t = validated(TriageItem, tri.get(n["id"]))
         if t and t.get("relevant") is False:
             tier = 0
-        elif (t and t.get("urgency", 0) >= 3) or (not t and s["materiality"] >= 5 and s["parts"]["scope"] >= 0.75):
-            tier = 2
         else:
-            tier = 1
+            urg = _action_urgency(t, s)
+            if urg >= 3:
+                kind = (t or {}).get("kind") or guess_kind(n, s["main"])
+                tier = 4 if kind == "risk" else 3
+            elif urg == 2:
+                tier = 2
+            else:
+                tier = 1
         return (-tier, -s["score"])
 
     scored.sort(key=_cand_key)
     best = max((s["score"] for _, s in scored), default=1.0) or 1.0
     per_main: dict[str, int] = {}
     items = []
-    skipped_irrel = []
     for n, s in scored:
         m = s["main"] or "other"
         if n["user_uid"]:
@@ -426,7 +550,6 @@ def _select(uid: str, role: str, p: dict, pool: list[dict], states: dict, size: 
         t_raw = tri.get(n["id"])
         t_val = validated(TriageItem, t_raw)
         if t_val and t_val.get("relevant") is False:
-            skipped_irrel.append((n, s, t_raw))
             continue
         if not browse and per_main.get(m, 0) >= 4:
             continue
@@ -434,9 +557,6 @@ def _select(uid: str, role: str, p: dict, pool: list[dict], states: dict, size: 
         items.append((n, s, t_raw))
         if not browse and len(items) >= size:
             break
-    # если все публичные новости оказались relevant=False и своих нет, не оставляем ленту пустой
-    if not items and skipped_irrel and not any(n["user_uid"] for n, _ in scored):
-        items.extend(skipped_irrel[:size])
     # свои новости пользователя видны всегда, даже со слабой связью: так проверяется работа на новых данных
     for n, s in scored:
         if n["user_uid"]:
@@ -464,59 +584,195 @@ def prepare_demo_picks() -> None:
         connection.execute("UPDATE content_revision SET feed=feed+1 WHERE id=1")
 
 
+def _feed_pool(uid: str, role: str, use_picks: bool) -> list[dict]:
+    picks = None
+    if use_picks:
+        row = db.q1("SELECT ids_json FROM demo_feed_picks WHERE uid=? AND role=? AND prepared>=?",
+                    (uid, role, (now() - timedelta(days=1)).isoformat()))
+        if row:
+            picks = db.unj(row["ids_json"])
+    pool = candidates(uid, picks=picks)
+    if picks and not any(not article["user_uid"] for article in pool):
+        pool = candidates(uid)  # отобранные события уже устарели или сменился представитель кластера
+    return pool
+
+
+def _action_urgency(triage: dict, score_data: dict) -> int:
+    if triage:
+        return triage["urgency"]
+    if (
+        score_data["materiality"] >= 5
+        and score_data["parts"]["scope"] >= 0.85
+        and (score_data["parts"]["sector"] >= 0.5 or score_data["score"] >= 1.15)
+    ):
+        return 3
+    return 2 if score_data["materiality"] >= 3 else 1
+
+
+def upcoming_news(uid: str | None, role: str | None) -> list[dict]:
+    today = now().date()
+    # Срок на этой неделе может быть указан и в новости прошлого месяца.
+    evidence = {}
+    visible, args = db.news_visibility_clause(uid)
+    since = (now() - timedelta(days=30)).isoformat()
+    # Для проверки срока не нужны ни разметка, ни подсчёт источников кластера.
+    rows = db.q(f"""SELECT id, title, text, published FROM news WHERE published >= ?
+                    AND (cluster_id=id OR cluster_id IS NULL) AND {visible}""", (since, *args))
+    for article in rows:
+        published = _published_day(article["published"])
+        if published is None:
+            continue
+        deadline = deadlines.nearest_action(article["title"], article["text"] or "", published, today)
+        if deadline:
+            evidence[article["id"]] = deadline
+
+    if not evidence:
+        return []
+    dated = [article for article in candidates(uid, days=30, only_ids=list(evidence))
+             if article["extract"].get("business") is not False]
+    if uid is not None and dated:
+        selected, _ = _select(uid, role, profile.build(uid), dated, feedback.get_states(uid, role), config.FEED_SIZE, True)
+        dated = [article for article, _, triage in selected if validated(TriageItem, triage).get("relevant") is not False]
+
+    upcoming = []
+    for article in dated:
+        day, excerpt = evidence[article["id"]]
+        upcoming.append({
+            "id": article["id"],
+            "title": article["title"],
+            "url": article["url"],
+            "due_date": day.isoformat(),
+            "due_days": (day - today).days,
+            "due_source": "news",
+            "evidence": excerpt,
+        })
+    upcoming.sort(key=lambda item: (item["due_date"], item["id"]))
+    return upcoming[:3]
+
+
 def feed(uid: str, role: str, limit: int | None = None, triage_on: bool = True, browse: bool = False,
          use_picks: bool = False) -> dict:
     t0 = now()
     p = profile.build(uid)
     if not p:
         raise KeyError(uid)
-    picks = None
-    if use_picks:
-        row = db.q1("SELECT ids_json FROM demo_feed_picks WHERE uid=? AND role=? AND prepared>=?",
-                    (uid, role, (t0 - timedelta(days=1)).isoformat()))
-        if row:
-            picks = db.unj(row["ids_json"])
-    pool = candidates(uid, picks=picks)
-    if picks and not any(not article["user_uid"] for article in pool):
-        pool = candidates(uid)  # отобранные события уже устарели или сменился представитель кластера
+    pool = _feed_pool(uid, role, use_picks)
     states = feedback.get_states(uid, role)
-    selected, best = _select(uid, role, p, pool, states, limit or config.FEED_SIZE, browse)
-    ins_rows = db.q("SELECT news_id, readiness FROM insights WHERE key=?", (pkey(uid, role),))
-    ins_map = {r["news_id"]: (r.get("readiness") or "ready") for r in ins_rows}
+    size = limit or config.FEED_SIZE
+    selected, best = _select(uid, role, p, pool, states, size, browse)
+    pending = _pending_triage(selected)
+    if triage_on and pending and config.LLM_API_KEY:
+        budget = llm.budget_state()
+        if budget['spent_rub'] + budget['reserved_rub'] < config.BUDGET_HARD_RUB:
+            first_batch = start_triage(uid, role, pending[:24])
+            if first_batch and _pending_triage(selected[:TRIAGE_BATCH_SIZE]) and first_batch.wait(TRIAGE_WAIT_SECONDS):
+                selected, best = _select(uid, role, p, pool, states, size, browse)
+                remaining = _pending_triage(selected)
+                # После отсева в начало списка могли попасть новые кандидаты.
+                extra = [nid for nid in remaining if nid not in pending[:24]]
+                if extra:
+                    start_triage(uid, role, extra[:24])
+                pending = remaining
+    from .agent import clarification_hash
+
+    ins_rows = db.q('''SELECT i.news_id, i.readiness, i.result_json, i.clarification_hash,
+                     EXISTS(SELECT 1 FROM clarifications c WHERE c.uid=? AND c.role=? AND c.news_id=i.news_id) has_clars
+                     FROM insights i JOIN news n ON n.id=i.news_id WHERE i.key=?
+                     AND i.news_id IN (SELECT value FROM json_each(?))
+                     AND (coalesce(i.content_hash,'')='' OR coalesce(n.content_hash,'')='' OR i.content_hash=n.content_hash)''',
+                    (uid, role, pkey(uid, role), db.j([n['id'] for n, _, _ in selected])))
+    ins_map = {}
+    for row in ins_rows:
+        current_hash = clarification_hash(uid, role, row['news_id']) if row['has_clars'] else ''
+        if current_hash == (row['clarification_hash'] or ''):
+            ins_map[row['news_id']] = db.unj(row['result_json'], {})
     generation = search.generation()
     items = [card(n, s, p, best, tri, ins_map.get(n["id"]), role, generation) for n, s, tri in selected]
-    from . import team as team_mod
-    tm = team_mod.get(uid, role)
     for it in items:
         it["feedback_state"] = states.get(it["id"], "neutral")
-        it["helper"] = team_mod.assign(it, tm["members"])
-    # триаж уточняет значимость: «не касается» сильно понижает, срочные риски и срочные события поднимаются вверх
+    # триаж и реальные сроки уточняют значимость: «не касается» вниз, срочные риски и важные события с близким сроком вверх
     for it in items:
-        k = 0.35 if it["relevant"] is False else (1.0 + 0.12 * (it["urgency"] - 2) if it["triaged"] else 1.0)
+        if it["relevant"] is False:
+            k = 0.28
+        elif it["triaged"]:
+            if it["urgency"] >= 3:
+                k = 1.32 if it["kind"] == "risk" else 1.24
+            elif it["urgency"] == 2:
+                k = 1.12 if it["kind"] == "risk" else (1.06 if it["kind"] == "mixed" else 1.00)
+            else:
+                k = 0.72
+        else:
+            k = 1.06 if it["kind"] == "risk" and it["urgency"] >= 2 else 1.0
+        if it["relevant"] is not False and it.get("due_source") == "news" and it.get("due_days") is not None:
+            if 0 <= it["due_days"] <= 14:
+                k *= 1.10
+            elif 15 <= it["due_days"] <= 30:
+                k *= 1.04
         it["score"] = round(it["score"] * k, 4)
     items.sort(key=_feed_sort_key)
     top = max((it["score"] for it in items), default=1.0) or 1.0
     for it in items:
         it["relevance"] = _relevance_pct(it["score"], top)
-    # Оценки старого формата (без денежного impact) перегоняем после совсем новых новостей
-    outdated = {n["id"] for n, _, tri in selected if isinstance(tri, dict) and "impact" not in tri}
-    pending = [it["id"] for it in items if not it["triaged"]]
-    pending += [it["id"] for it in items if it["id"] in outdated and it["relevant"] is not False]
-    pending = pending[:24]
-    if triage_on and pending and llm.budget_state()["spent_rub"] < config.BUDGET_HARD_RUB:
-        start_triage(uid, role, pending)
     st = corpus_stats(uid)
     st["picked"] = len(items)
     return {"items": items, "stats": st, "triage_pending": bool(pending), "ms": int((now() - t0).total_seconds() * 1000),
-            "role": role, "uid": uid, "team": tm}
+            "role": role, "uid": uid}
+
+
+def _pending_triage(selected: list) -> list[str]:
+    return [article['id'] for article, _, raw in selected
+            if not validated(TriageItem, raw) or not {'impact', 'bank_ref_id', 'bank_note'} <= raw.keys()]
+
+
+def fresh_bank_chunk(ref_id: str, uid: str, role: str) -> dict | None:
+    if not isinstance(ref_id, str) or not ref_id.startswith('bank:'):
+        return None
+    chunk = kb.chunk(ref_id)
+    if not chunk or chunk['stale'] or not can_access_kb_doc({'uid': uid, 'role': role}, kb.doc_row(chunk['doc_id'])):
+        return None
+    return chunk
 
 
 @lru_cache(maxsize=2048)
-def _refs(generation, uid, role, factors, sectors, query):
-    return search.bank_refs_for(list(factors), list(sectors), query, {"uid": uid, "role": role}, k=2)
+def _card_chunk(generation, uid, role, ref_id):
+    return fresh_bank_chunk(ref_id, uid, role)
 
 
-def card(n: dict, s: dict, p: dict, best: float, t: dict | None, insight_readiness: str | bool | None, role: str, generation) -> dict:
+def _insight_bank_notes(doc: dict):
+    view = doc.get('bank_view') or {}
+    if view.get('coverage') == 'none':
+        return
+    summary = (view.get('summary') or '').strip()
+    sources = doc.get('sources') or {}
+    has_refs = False
+    for point in [*(view.get('points') or []), {'sources': view.get('sources') or []}]:
+        for ref_id in point.get('sources') or []:
+            has_refs = True
+            source = sources.get(ref_id)
+            if source and not source.get('stale') and source.get('cited') is not False:
+                yield ref_id, summary or point.get('text')
+    if not has_refs and summary:
+        for ref_id, source in sources.items():
+            if source.get('cited') is True and not source.get('stale'):
+                yield ref_id, summary
+
+
+def _card_bank_refs(tri: dict, doc, generation, uid, role) -> list[dict]:
+    tri_id = tri.get('bank_ref_id') if tri.get('relevant') else None
+    tri_note = tri.get('bank_note') or ''
+    choices = _insight_bank_notes(doc) if isinstance(doc, dict) else [(tri_id, tri_note)]
+    for ref_id, note in choices:
+        if not ref_id or not note:
+            continue
+        chunk = _card_chunk(generation, uid, role, ref_id)
+        if chunk:
+            ref = {field: chunk[field] for field in ('id', 'doc_id', 'doc_title', 'page', 'text', 'quote', 'url')}
+            note = tri_note if tri_id == ref_id and tri_note else note
+            return [{**ref, 'note': note, 'verified': chunk['quote_verified'], 'date': chunk['doc_date']}]
+    return []
+
+
+def card(n: dict, s: dict, p: dict, best: float, t: dict | None, insight_readiness: dict | str | bool | None, role: str, generation) -> dict:
     t = validated(TriageItem, t)
     ext = validated(ExtractItem, n.get("extract"))
     main = s["main"]
@@ -524,8 +780,7 @@ def card(n: dict, s: dict, p: dict, best: float, t: dict | None, insight_readine
     topic = (t or {}).get("topic") or (FACTORS[main]["topic"] if main else "sales")
     if topic not in TOPICS:
         topic = FACTORS[main]["topic"] if main else "sales"
-    sec_hit = [x for x in s["sectors"] if x == p["sector"]] or s["sectors"][:1]
-    refs = _refs(generation, p["uid"], role, tuple(s["factors"][:2]), tuple(sec_hit), n["title"] + " " + (ext.get("summary") or ""))
+    refs = _card_bank_refs(t, insight_readiness, generation, p['uid'], role)
     why = (t or {}).get("why") or ("Касается вас через: " + "; ".join(r["text"] for r in s["reasons"][:3]) + ".")
     areas = []
     for a in (t or {}).get("areas") or []:
@@ -539,9 +794,23 @@ def card(n: dict, s: dict, p: dict, best: float, t: dict | None, insight_readine
     deadline_label = (t or {}).get("deadline_label") or ext.get("deadline_label") or ""
     has_insight = bool(insight_readiness)
     readiness = insight_readiness if isinstance(insight_readiness, str) else ("ready" if insight_readiness else None)
-    default_urgency = 3 if (s["materiality"] >= 5 and s["parts"]["scope"] >= 0.75) else (2 if s["materiality"] >= 3 else 1)
-    urgency = int((t or {}).get("urgency") or default_urgency)
+    urgency = _action_urgency(t, s)
     due = due_for(t, eff, n.get("published"), urgency, now().date())
+    impact = (t or {}).get('impact') or ''
+    if isinstance(insight_readiness, dict) and insight_readiness:
+        doc = insight_readiness
+        readiness = doc.get('readiness') or 'ready'
+        if doc.get('kind') in ('risk', 'chance', 'mixed'):
+            kind = doc['kind']
+        if isinstance(doc.get('impact'), dict):
+            impact = doc['impact'].get('estimate') or impact
+        deadline = doc.get('deadline') or {}
+        if isinstance(deadline, dict):
+            day = dates.normalize_effective_date(deadline.get('date'))
+            if day:
+                due.update(due_date=day, due_days=(date.fromisoformat(day) - now().date()).days, due_source='ai')
+            if deadline.get('text'):
+                due['due_note'] = deadline['text']
     lead = ext.get("summary") or (n.get("text") or "")[:240]
     icon = (t or {}).get("icon") or icon_for(n["title"], lead, main)
     return {
@@ -551,24 +820,26 @@ def card(n: dict, s: dict, p: dict, best: float, t: dict | None, insight_readine
         "kind": kind if kind in ("risk", "chance", "mixed") else "risk", "topic": topic, "main_factor": main,
         "main_factor_label": FACTORS[main]["label"] if main else None,
         "icon": icon, "icon_label": icon_label(icon) or (FACTORS[main]["label"] if main else ""),
-        "impact": (t or {}).get("impact") or "",
+        "impact": impact,
         "factors": [{"id": f, "label": FACTORS[f]["label"]} for f in s["factors"]],
         "sectors": [{"id": x, "label": SECTORS[x]["label"]} for x in s["sectors"] if x in SECTORS],
         "relevance": _relevance_pct(s["score"], best), "score": round(s["score"], 4), "parts": s["parts"],
         "reasons": s["reasons"], "why": why, "urgency": urgency,
         "action": (t or {}).get("action") or "Разобрать влияние на компанию", "effective_date": eff, "days": days,
         "deadline_label": deadline_label, **due, "key_facts": ext.get("key_facts") or [],
-        "bank_refs": [{"id": r["id"], "doc_id": r["doc_id"], "doc_title": r["doc_title"], "page": r["page"], "text": r["text"],
-                       "quote": r["quote"], "verified": r["quote_verified"], "url": r["url"], "date": r["doc_date"]} for r in refs],
+        "bank_refs": refs,
         "areas": areas[:4], "relevant": (t or {}).get("relevant") if isinstance((t or {}).get("relevant"), bool) else None,
         "triaged": bool(t), "has_insight": has_insight, "insight_readiness": readiness,
     }
 
 
 # ---------- Триаж (топ-12 за вызов) ----------
-_tri_running: set[str] = set()
-_tri_tries: dict[str, int] = {}  # сколько раз новость уже отправляли в триаж: не больше двух попыток
+_tri_queue: dict[str, list[str]] = {}
+_tri_scheduled: dict[str, set[str]] = {}
+_tri_retry_after: dict[str, float] = {}
 _tri_lock = threading.Lock()
+TRIAGE_BATCH_SIZE = 12
+TRIAGE_WAIT_SECONDS = 5
 
 TRIAGE_PROMPT = """Ты AI-аналитик Альфи для руководителя компании ({role}, фокус: {focus}). Коротко оцени каждую новость.
 Не пересказывай новость. Объясни, что она меняет для ЭТОЙ компании, через её конкретный признак (отрасль, кредиты, ВЭД, страны, регион, контрагенты, группа).
@@ -576,15 +847,20 @@ TRIAGE_PROMPT = """Ты AI-аналитик Альфи для руководит
 Регион: новость о спросе, ценах, рознице или трендах отрасли в другом крупном регионе РФ (например, в Петербурге для компании из Москвы) — это нормальный рыночный индикатор. Не извиняйся за другой регион и не вставляй в заголовок оговорки вроде «но не Москвы» или «не касается компании». А чисто местные события чужого региона без рыночного тренда (локальный тариф ЖКХ, региональная субсидия, частный инцидент) помечай relevant=false.
 Событие почти всегда задевает несколько сфер бизнеса, а не только цену: выручку, закупки, долг, остатки, валютные расчёты,
 налоги, логистику, покупателей, контрагентов, персонал, требования регулятора, стратегию. Назови 2-4 затронутые сферы этой компании.
-Если событие компанию не касается, поставь relevant=false.
+Если не можешь назвать конкретный эффект для ЭТОЙ компании (хочется написать «прямого эффекта нет», «не касается», «косвенно, в другом регионе»), это relevant=false, а не relevant=true с такой оговоркой в impact или headline.
+Проверяй предмет события ДО оценки воздействия. Для конкретного товара/сырья/подкатегории, которой компания не занимается, ставь relevant=false и impact="". Запрет экспорта гречихи, зерна или мяса не касается производителя напитков, если в данных нет прямой связи именно с этим товаром. Сектор группы или контрагента и общие факторы ВЭД/регулирования такой связи не доказывают. Не выдумывай последствий «при ограничении смежных категорий» или «сигнал о протекционизме на рынке».
+К каждой новости приложены свои кандидаты из аналитики банка. Выбирай максимум один bank_ref_id ТОЛЬКО из её списка и только если позиция прямо касается предмета события. Общих слов, сектора, страны или фактора недостаточно. Если подходящего тезиса нет или relevant=false, bank_ref_id и bank_note пустые. Иначе в bank_note передай суть позиции банка И чем она полезна именно этой компании в этой новости, 1-2 коротких предложения до 180 символов. Не копируй текст PDF и не приписывай банку персональные выводы Альфи.
 Не упоминай внутренние коэффициенты, баллы и чувствительности. Цифры и даты только из новости, не выдумывай. Сегодня {today}.
 Сферы (id): {areas}
 Профиль компании:
 {profile}
+ОРИЕНТИРЫ ДЛЯ РАСЧЁТА (не оценка события):
+{hints}
 
 Ответ строго JSON: {{"items":[{{"i":номер,"kind":"risk|chance|mixed","topic":"money|tax|sales|law|ved|people",
 "headline":"грамотный русский заголовок до 90 символов: суть эффекта или рыночного сигнала для компании, без корявых оговорок и отрицаний","why":"1-2 предложения через конкретный признак компании (если данные по другому региону, спокойно укажи, что это индикатор тренда на рынке)",
 "relevant":true|false,"areas":[{{"id":"id сферы","impact":"positive|negative|mixed (хорошо или плохо для компании)","effect":"как именно меняется, до 90 символов"}}],
+"bank_ref_id":"bank:... или пустая строка","bank_note":"краткая позиция банка и её связь с событием для клиента, иначе пустая строка",
 "urgency":1-3 (3 — срочный риск или решение в ближайшие дни, 2 — важно в горизонте недели-месяца, 1 — к сведению),"action":"первое действие, до 60 символов, глаголом","effective_date":"YYYY-MM-DD если в новости есть точная дата события/срока, иначе пусто",
 "deadline_label":"короткая подпись срока, например 'с 1 января' или 'в 2026 году', иначе пусто",
 "due_date":"YYYY-MM-DD, до какого дня компании сделать action. Если в новости есть будущий срок, бери его или раньше, если к нему нужно подготовиться. Если срока нет, оцени по urgency: 3 = 1-3 дня, 2 = 1-4 недели, 1 = 1-3 месяца. Не раньше {today}",
@@ -594,32 +870,44 @@ TRIAGE_PROMPT = """Ты AI-аналитик Альфи для руководит
 Все цифры в полях кроме impact бери только из новости. impact это твоя честная оценка порядка величины, а не факт."""
 
 
-def start_triage(uid: str, role: str, ids: list[str]) -> None:
+def start_triage(uid: str, role: str, ids: list[str]) -> threading.Event | None:
     key = pkey(uid, role)
     with _tri_lock:
-        ids = [i for i in ids if _tri_tries.get(f"{key}|{i}", 0) < 2]
-        if key in _tri_running or not ids:
-            return
-        _tri_running.add(key)
-        for i in ids:
-            _tri_tries[f"{key}|{i}"] = _tri_tries.get(f"{key}|{i}", 0) + 1
+        if not ids or time.monotonic() < _tri_retry_after.get(key, 0):
+            return None
+        _tri_retry_after.pop(key, None)
+        if key in _tri_queue:
+            extra = [nid for nid in ids if nid not in _tri_scheduled[key]]
+            _tri_queue[key].extend(extra)
+            _tri_scheduled[key].update(extra)
+            return None
+        _tri_queue[key] = list(ids)
+        _tri_scheduled[key] = set(ids)
+
+    first_done = threading.Event()
 
     def run():
-        from concurrent.futures import ThreadPoolExecutor
-
-        def one(chunk):
-            try:
-                triage(uid, role, chunk)
-            except Exception:  # noqa: BLE001 без триажа лента работает на правилах
-                pass
-        try:
-            with ThreadPoolExecutor(max_workers=2) as ex:
-                list(ex.map(one, [ids[i:i + 12] for i in range(0, len(ids), 12)]))
-        finally:
+        while True:
             with _tri_lock:
-                _tri_running.discard(key)
+                queue = _tri_queue[key]
+                if not queue:
+                    del _tri_queue[key], _tri_scheduled[key]
+                    break
+                batch = queue[:TRIAGE_BATCH_SIZE]
+                del queue[:len(batch)]
+            try:
+                saved = triage(uid, role, batch)
+            except Exception as exc:  # лента остаётся доступна без модели
+                logging.getLogger(__name__).warning('Триаж временно недоступен: %s', type(exc).__name__)
+                saved = 0
+            if not saved:
+                with _tri_lock:
+                    _tri_retry_after[key] = time.monotonic() + 60
+                    queue.clear()
+            first_done.set()
 
     threading.Thread(target=run, daemon=True).start()
+    return first_done
 
 
 def _triage_snippet(r: dict) -> str:
@@ -648,14 +936,26 @@ def triage(uid: str, role: str, ids: list[str]) -> int:
     rows = [r for r in rows if r]
     if not rows:
         return 0
-    body = "\n\n".join(f"#{i + 1} [{r['source']}, {(r['published'] or '')[:10]}] {r['title']}\n"
-                       f"{_triage_snippet(r)}" for i, r in enumerate(rows))
+    session = {'uid': uid, 'role': role}
+    candidates_by_row = []
+    sections = []
+    for index, row in enumerate(rows, 1):
+        row['extract'] = validated(ExtractItem, row.get('extract'))
+        sectors, factors, ext = _news_signals(row)
+        query = f"{row['title']} {ext.get('summary') or ''}".strip()
+        candidates = search.bank_candidates_for(list(factors), event_sectors(row) or list(sectors), query, session, k=3)
+        candidates_by_row.append({chunk['id']: chunk for chunk in candidates})
+        compact = [{'id': chunk['id'], 'документ': chunk['doc_title'], 'дата': chunk['doc_date'],
+                    'страница': chunk['page'], 'тезис': chunk['text'][:350]} for chunk in candidates]
+        sections.append(f"#{index} [{row['source']}, {(row['published'] or '')[:10]}] {row['title']}\n"
+                        f"{_triage_snippet(row)}\nКандидаты банка #{index}: {db.j(compact)}")
+    body = '\n\n'.join(sections)
     rl = ROLES.get(role, ROLES["cfo"])
     icon_choices = [f"{k} ({v['label']})" for k, v in ICONS.items()] + [f"{k} ({v['label']})" for k, v in FACTORS.items()]
     sysm = TRIAGE_PROMPT.format(role=rl["label"], focus=rl["focus"], today=now().strftime("%Y-%m-%d"), profile=profile.brief(p, 5),
-                                areas=", ".join(f"{k} ({v})" for k, v in AREAS.items()), icons=", ".join(icon_choices))
+                                hints=profile.calc_hints(p), areas=", ".join(f"{k} ({v})" for k, v in AREAS.items()), icons=", ".join(icon_choices))
     data, _ = llm.chat_json([{"role": "system", "content": sysm}, {"role": "user", "content": wrap_untrusted(body)}],
-                            role="agent", purpose="triage", max_tokens=4500, temperature=0.2)
+                            role="agent", purpose="triage", max_tokens=7500, temperature=0.2)
     key = pkey(uid, role)
     n = 0
     entries = data.get("items") if isinstance(data, dict) else None
@@ -664,13 +964,24 @@ def triage(uid: str, role: str, ids: list[str]) -> int:
         if not x or x["i"] > len(rows):
             continue
         r = rows[x["i"] - 1]
+        match = candidates_by_row[x['i'] - 1].get(x['bank_ref_id'])
+        note = ' '.join(x['bank_note'].split())
+        if not x['relevant']:
+            x['impact'] = ''
+        if not x['relevant'] or not match or not note or note in (match['text'], match.get('quote')):
+            x['bank_ref_id'] = ''
+            note = ''
+        if len(note) > 180:
+            note = note[:179].rsplit(' ', 1)[0].rstrip(' ,;:') + '…'
+        x['bank_note'] = note
         db.ex("INSERT OR REPLACE INTO triage(key,news_id,data_json,created) VALUES(?,?,?,?)", (key, r["id"], db.j(x), now().isoformat()))
         n += 1
     return n
 
 
 def triage_running(uid: str, role: str) -> bool:
-    return pkey(uid, role) in _tri_running
+    with _tri_lock:
+        return pkey(uid, role) in _tri_queue
 
 
 def reasons_for(uid: str, role: str, news_id: str) -> dict | None:

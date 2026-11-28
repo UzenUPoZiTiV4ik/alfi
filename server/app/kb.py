@@ -5,8 +5,12 @@ Id фрагментов: bank:<doc>:t<n> (тезис), bank:<doc>:f<n> (прог
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import re
+import sqlite3
+from functools import lru_cache
+from pathlib import Path
 
 from . import config, db
 
@@ -44,12 +48,37 @@ def paragraphs(text: str, size: int = 700) -> list[str]:
     return out
 
 
-def load_json() -> int:
-    """kb.json -> таблицы kb_docs / kb_chunks. Возвращает число фрагментов."""
+_KB_HASH = "kb:source_sha256"
+
+
+@lru_cache(maxsize=2)
+def _read_source(path: Path, file_version: tuple[int, ...]) -> tuple[str, bytes]:
+    # Файл общий для всех карточек ленты. Читаем и хешируем заново только при изменении файла.
+    raw = path.read_bytes()
+    return hashlib.sha256(raw).hexdigest(), raw
+
+
+def _source() -> tuple[str, bytes] | None:
     path = config.KB_DIR / "kb.json"
-    if not path.exists():
-        return 0
-    data = json.loads(path.read_text(encoding="utf-8"))
+    try:
+        stat = path.stat()
+        return _read_source(path, (stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns))
+    except FileNotFoundError:
+        return None
+
+
+def _legacy_source_matches(data: dict) -> bool:
+    """Без хэша обновляем только пустую БЗ или прежний импорт того же набора документов и чанков."""
+    docs = {(row['id'], row['file']) for row in db.q("SELECT id,file FROM kb_docs")}
+    chunks = {(row['doc_id'], row['id']) for row in db.q("SELECT doc_id,id FROM kb_chunks")}
+    if not docs and not chunks:
+        return True
+    source_docs = {(doc['id'], doc['file']) for doc in data['docs']}
+    source_chunks = {(doc['id'], chunk['id']) for doc in data['docs'] for chunk in doc['chunks']}
+    return docs == source_docs and chunks == source_chunks
+
+
+def _replace_rows(connection: sqlite3.Connection, data: dict) -> int:
     documents = []
     rows = []
     for d in data["docs"]:
@@ -60,20 +89,49 @@ def load_json() -> int:
                          None if ch.get("quote_verified") is None else int(ch["quote_verified"]),
                          db.j(ch.get("factors", [])), db.j(ch.get("sectors", [])), ch.get("stance"), ch.get("horizon"),
                          db.j(ch.get("meta", {}))))
-    with db.transaction() as connection:
-        connection.execute("DELETE FROM kb_chunks")
-        connection.execute("DELETE FROM kb_docs")
-        connection.executemany("INSERT INTO kb_docs(id,file,title,date,kind,pages,summary,stale,meta_json) VALUES(?,?,?,?,?,?,?,?,?)",
-                               documents)
-        connection.executemany("INSERT INTO kb_chunks VALUES(?,?,?,?,?,?,?,?,?,?,?,?)", rows)
-    from . import search
-    search.invalidate()
+    connection.execute("DELETE FROM kb_chunks")
+    connection.execute("DELETE FROM kb_docs")
+    connection.executemany("INSERT INTO kb_docs(id,file,title,date,kind,pages,summary,stale,meta_json) VALUES(?,?,?,?,?,?,?,?,?)",
+                           documents)
+    connection.executemany("INSERT INTO kb_chunks VALUES(?,?,?,?,?,?,?,?,?,?,?,?)", rows)
     return len(rows)
 
 
+def _import_source(*, force: bool = False) -> int:
+    with db.transaction() as connection:
+        # Другой поток или процесс мог уже обновить файл и БЗ, пока мы ждали запись.
+        source = _source()
+        if source is None:
+            return 0
+        digest, raw = source
+        previous = db.kv_get(_KB_HASH)
+        if not force and previous == digest:
+            return 0
+        data = json.loads(raw)
+        if not force and previous is None and not _legacy_source_matches(data):
+            return 0
+        count = _replace_rows(connection, data)
+        connection.execute("INSERT OR REPLACE INTO kv(k,v,ts) VALUES(?,?,CURRENT_TIMESTAMP)", (_KB_HASH, db.j(digest)))
+    from . import search
+    search.invalidate()
+    return count
+
+
+def load_json() -> int:
+    """Принудительно загрузить kb.json. Возвращает число фрагментов."""
+    return _import_source(force=True) if _source() is not None else 0
+
+
 def ensure_loaded() -> None:
-    if db.q1("SELECT COUNT(*) n FROM kb_chunks")["n"] == 0:
-        load_json()
+    source = _source()
+    if source is None or db.kv_get(_KB_HASH) == source[0]:
+        return
+    try:
+        _import_source()
+    except sqlite3.OperationalError as exc:
+        # Автообновление недоступно для read-only SQLite; существующий снимок остаётся читаемым.
+        if exc.sqlite_errorcode & 0xff != sqlite3.SQLITE_READONLY:
+            raise
 
 
 def docs() -> list[dict]:

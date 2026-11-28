@@ -9,7 +9,7 @@ import threading
 import time
 from datetime import datetime, timezone
 
-from . import config, dates, db, exa, kb, llm, news, ranking, security
+from . import config, dates, db, digest, kb, llm, news, ranking, security, webpage
 
 
 _picks_lock = threading.Lock()
@@ -74,6 +74,8 @@ def startup() -> None:
         threading.Thread(target=warm_feeds, args=(recent,), daemon=True).start()
     if config.INGEST_ON_START or config.INGEST_INTERVAL_MIN > 0:
         threading.Thread(target=scheduler_loop, daemon=True).start()
+    # Сводки по расписанию собираются всегда, даже если сбор новостей выключен
+    digest.start_scheduler()
 
 
 def trigger_background_ingest() -> dict:
@@ -100,9 +102,10 @@ def submit_user_news(uid: str, role: str, title: str, text: str = "", url: str |
     body_text = text or ""
     if clean_url and len(body_text) < 200:
         try:
-            got = exa.contents([clean_url], chars=6000)
-            if got and got[0].get("text"):
-                body_text = got[0]["text"]
+            # Сначала напрямую, Exa только если сайт закрыт антиботом
+            page = webpage.read(clean_url, chars=6000)
+            if page.get("text"):
+                body_text = page["text"]
         except Exception:  # noqa: BLE001 работаем с тем, что ввёл пользователь
             pass
     if body_text != (text or "") and security.injection_score(body_text):

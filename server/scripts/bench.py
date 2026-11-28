@@ -5,10 +5,10 @@
 и без внешней нестабильности Exa.
 
 Три блока сравнения:
-  1. models    — 5 моделей шлюза в роли полного агента (с cross-family критиком)
-  2. reasoning — режимы мышления на лучшей модели: off, selective (critic+repair),
+  1. models    - 5 моделей шлюза в роли полного агента (с cross-family критиком)
+  2. reasoning - режимы мышления на лучшей модели: off, selective (critic+repair),
                  selective_synth (synth+critic+repair), on (везде)
-  3. ablation  — полный агент против одного вызова с аналитикой банка (single_rag)
+  3. ablation  - полный агент против одного вызова с аналитикой банка (single_rag)
                  и одного вызова без источников (single_bare)
 
 Метрики: 10–11 правил verify, 6 осей независимого критика (grounding, personalization,
@@ -239,7 +239,7 @@ def seed_e2e_db(now_dt: datetime) -> None:
              c.get("loa", 0), c.get("lea", 0), c.get("dep", 0), c.get("gar", 0), c.get("fts", 0),
              c.get("fts_country"), c.get("workers_fns"), "CLIENT", 1.0),
         )
-    # Реалистичные платежи и группа (кроме E2E_DEMO — у него специально нет платежей и группы)
+    # Реалистичные платежи и группа (кроме E2E_DEMO - у него специально нет платежей и группы)
     db.ex("INSERT OR REPLACE INTO payments VALUES(?,?,?,?)", ("E2E_AGRO", "E2E_LOG_P", 4.2e9, 48))
     db.ex("INSERT OR REPLACE INTO payments VALUES(?,?,?,?)", ("E2E_RET_P", "E2E_BEV", 8.5e9, 120))
     db.ex("INSERT OR REPLACE INTO payments VALUES(?,?,?,?)", ("E2E_AZS_P", "E2E_FUEL", 6.8e9, 95))
@@ -266,7 +266,7 @@ def build_pool(ev: dict, with_bank: bool = True) -> tuple[dict, agent.Pool, dict
     pool = agent.Pool()
     pool.add(agent.feat_items(p))
     pool.add(agent.clar_items(agent.list_clarifications(uid, role, nid)))
-    ctx = {"uid": uid, "role": role, "run_id": "bench", "web_calls": 0, "web_limit": 0, "exclude_news": set()}
+    ctx = {"uid": uid, "role": role, "run_id": "bench", "exclude_news": set()}
     base = tools.call("get_news", {"id": nid}, ctx)
     pool.add(base["items"])
     for tool, args in (("get_counterparties", {"side": "customers"}), ("get_counterparties", {"side": "suppliers"}), ("get_group_structure", {})):
@@ -579,7 +579,6 @@ def main() -> None:
             old_models = dict(config.MODELS)
             old_mode, old_flag, old_purp = config.LLM_REASONING_MODE, config.LLM_REASONING, set(config.LLM_REASONING_PURPOSES)
             old_eff = config.LLM_REASONING_EFFORT
-            old_web = config.MAX_WEB_SEARCH_PER_RUN
             for sp in specs:
                 vname = sp["variant"]
                 v_rows: list[dict] = []
@@ -600,7 +599,6 @@ def main() -> None:
                     config.LLM_REASONING = sp["reasoning_mode"] == "on"
                     config.LLM_REASONING_PURPOSES = set(sp["reasoning_purposes"])
                     config.LLM_REASONING_EFFORT = sp.get("reasoning_effort", "")
-                    config.MAX_WEB_SEARCH_PER_RUN = 0
                     try:
                         def _run_ev(ev_item: dict, spec: dict = sp) -> dict:
                             if spec["kind"] == "agent":
@@ -634,7 +632,6 @@ def main() -> None:
                         config.LLM_REASONING = old_flag
                         config.LLM_REASONING_PURPOSES = old_purp
                         config.LLM_REASONING_EFFORT = old_eff
-                        config.MAX_WEB_SEARCH_PER_RUN = old_web
 
                 order = {e["id"]: i for i, e in enumerate(events)}
                 v_rows.sort(key=lambda x: order.get(x["event_id"], 999))

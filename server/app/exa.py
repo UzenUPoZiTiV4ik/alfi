@@ -1,6 +1,7 @@
-"""Exa: только /search (type=auto) и /contents. Режимы agent, research и answer не используются.
+"""Exa: только /contents, запасной способ прочитать страницу, если сайт закрыт антиботом.
 
-Ответы кэшируются в SQLite (exa_cache), есть дневной лимит запросов.
+Поиск Exa (/search) не используется: новости приходят только из RSS. Ответы кэшируются в SQLite (exa_cache),
+есть дневной лимит запросов.
 """
 from __future__ import annotations
 
@@ -28,8 +29,8 @@ def used_today() -> int:
 
 
 def _call(endpoint: str, body: dict, ttl_h: float) -> dict:
-    if endpoint not in ("/search", "/contents"):
-        raise ValueError("разрешены только /search и /contents")
+    if endpoint != "/contents":
+        raise ValueError("разрешён только /contents")
     key = hashlib.sha1((endpoint + db.j(body)).encode()).hexdigest()
     hit = db.q1("SELECT response_json, ts FROM exa_cache WHERE key=?", (key,))
     if hit:
@@ -60,23 +61,7 @@ def _call(endpoint: str, body: dict, ttl_h: float) -> dict:
     return data
 
 
-def search(query: str, num: int = 10, start_date: str | None = None, text_chars: int = 1500,
-           ttl_h: float = 6.0, category: str | None = None,
-           exclude_domains: list[str] | None = None) -> list[dict]:
-    body: dict = {"query": query, "numResults": num, "type": "auto",
-                  "contents": {"text": {"maxCharacters": text_chars}}}
-    if start_date:
-        body["startPublishedDate"] = start_date
-    if category:
-        body["category"] = category
-    if exclude_domains:
-        body["excludeDomains"] = exclude_domains
-    data = _call("/search", body, ttl_h)
-    return [{"url": x.get("url"), "title": x.get("title") or "", "text": x.get("text") or "",
-             "published": x.get("publishedDate"), "id": x.get("id")} for x in data.get("results", [])]
-
-
-def contents(urls: list[str], chars: int = 4000) -> list[dict]:
-    data = _call("/contents", {"ids": urls, "text": {"maxCharacters": chars}}, ttl_h=72)
+def contents(urls: list[str], chars: int = 4000, ttl_h: float = 72) -> list[dict]:
+    data = _call("/contents", {"ids": urls, "text": {"maxCharacters": chars}}, ttl_h=ttl_h)
     return [{"url": x.get("url"), "title": x.get("title") or "", "text": x.get("text") or "",
              "published": x.get("publishedDate")} for x in data.get("results", [])]

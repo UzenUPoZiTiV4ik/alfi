@@ -71,18 +71,19 @@ WEB_DIR = Path(env("WEB_DIR", str(SERVER_DIR.parent / "web")))
 # ---------- LLM-шлюз (только модели из списка кейса) ----------
 LLM_BASE_URL = env("LLM_BASE_URL", "https://alfahack-gateway26.ru/v1").rstrip("/")
 LLM_API_KEY = env("LLM_API_KEY")
-# Режим мышления: "off"/"false" — выкл везде, "selective" — только на выбранных шагах, "on"/"true" — везде
+# Режим мышления: "off"/"false" - выкл везде, "selective" - только на выбранных шагах, "on"/"true" - везде
 LLM_REASONING_MODE = env("LLM_REASONING", "false").strip().lower()
 LLM_REASONING = LLM_REASONING_MODE in {"1", "true", "yes", "on"}
 LLM_REASONING_PURPOSES = {p.strip() for p in env("LLM_REASONING_PURPOSES", "synth,repair").split(",") if p.strip()}
 # Уровень усилия рассуждений для reasoning-шагов: "" (по умолчанию шлюза), "low", "medium", "high"
 LLM_REASONING_EFFORT = env("LLM_REASONING_EFFORT", "").strip().lower()
 LLM_TIMEOUT = float(env("LLM_TIMEOUT", "90"))
-# Демо-разбор по шаблону: "1" — всегда, "auto" — когда шлюз LLM недоступен, "0" — никогда
+# Демо-разбор по шаблону: "1" - всегда, "auto" - когда шлюз LLM недоступен, "0" - никогда
 INSIGHT_DEMO = env("INSIGHT_DEMO", "auto").lower()
-# Режим разбора: "fast" — один компактный вызов модели и проверка правилами (около 10 секунд),
-# "deep" — план, доп. поиск, независимый критик и доработка (30-50 секунд)
+# Режим разбора: "fast" - один компактный вызов модели и проверка правилами (около 10 секунд),
+# "deep" - план, доп. поиск, независимый критик и доработка (30-50 секунд)
 INSIGHT_MODE = env("INSIGHT_MODE", "fast").strip().lower()
+FAST_SYNTH_MAX_TOKENS = 1600
 
 
 def reasoning_enabled(purpose: str, override: bool | None = None) -> bool:
@@ -124,7 +125,7 @@ MODELS = {
 BUDGET_SOFT_RUB = float(env("BUDGET_SOFT_RUB", "400"))
 BUDGET_HARD_RUB = float(env("BUDGET_HARD_RUB", "450"))
 
-# ---------- Exa (только /search type=auto и /contents) ----------
+# ---------- Exa (только /contents: читать сайты за антиботом) ----------
 EXA_API_KEY = env("EXA_API_KEY")
 EXA_PROXY = env("EXA_PROXY").strip()
 EXA_DAILY_LIMIT = int(env("EXA_DAILY_LIMIT", "300"))
@@ -139,7 +140,6 @@ ADMIN_API_TOKEN = env("ADMIN_API_TOKEN")
 SESSION_TTL_H = int(env("SESSION_TTL_H", "12"))
 INGEST_ON_START = flag("INGEST_ON_START", False)
 INGEST_INTERVAL_MIN = int(env("INGEST_INTERVAL_MIN", "60"))  # автосбор новостей, 0: выключен
-INGEST_USE_EXA = flag("INGEST_USE_EXA", True)
 INGEST_EXTRACT_LIMIT = int(env("INGEST_EXTRACT_LIMIT", "240"))
 DEMO_MODE = env("ALFI_DEMO_MODE").strip().lower() in {"1", "true"}
 CORS_ORIGINS = [o.strip() for o in env("CORS_ORIGINS", "").split(",") if o.strip()]
@@ -162,12 +162,12 @@ RATE_LIMIT_DEFAULTS: dict[str, tuple[int, int]] = {
     "read": (90, 60),       # чтение ленты, профиля, БЗ, демо-списков
     "chat": (12, 60),       # сообщения в чат агента
     "insight": (6, 60),     # запуск новых глубоких разборов
+    "digest": (6, 300),     # ручная сборка сводки за день или неделю
     "clarify": (10, 60),    # уточнения контекста компании
     "submit": (5, 300),     # отправка своей новости
     "sandbox": (5, 300),    # создание тестовой компании по описанию (LLM)
     "session": (30, 60),    # входы и обмен токена на cookie
     "feedback": (30, 60),   # оценки и скрытия новостей
-    "team": (20, 60),       # изменение состава и расписания команды
     "ingest": (2, 600),     # ручной запуск сбора новостей
     "gate": (6, 300),       # неверные пароли на /api/gate
 }
@@ -180,6 +180,5 @@ RATE_LIMITS: dict[str, tuple[int, int]] = {
 # Лимиты контекста синтеза: больше раздувает промпт до 12k токенов и цену
 MAX_BANK_CHUNKS = 14
 MAX_NEWS_CTX = 8
-MAX_WEB_SEARCH_PER_RUN = 2
 FEED_SIZE = 24
 FEED_THRESHOLD = 0.16

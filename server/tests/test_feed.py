@@ -1,8 +1,52 @@
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import pytest
 
-from app import config, db, exa, metrics, news, nlp, ranking, search, team
+from app import config, db, exa, metrics, news, nlp, ranking, search
+
+
+def test_home_deadlines_public_only_and_nearest_first(client, article, monkeypatch):
+    url = "/api/home/deadlines"
+    assert client.get(url).status_code == 401
+    monkeypatch.setattr(config, "DEMO_MODE", True)
+    today = ranking.now().date()
+    for offset in [8, -1, 7, 0, 1]:
+        deadline = (today + timedelta(days=offset)).isoformat()
+        article(str(offset), title=f"Подать заявку до {deadline}", days=12)
+    article("rate", title="Официальный курс валюты на сегодня", extract={"effective_date": today.isoformat()})
+    article("undated")
+    article("private", owner="BBB", title=f"Подать заявку до {today}")
+    response = client.get(url)
+    assert [item["id"] for item in response.json()["items"]] == ["0", "1", "7"]
+    assert [item["due_days"] for item in response.json()["items"]] == [0, 1, 7]
+    assert all(item["due_source"] == "news" for item in response.json()["items"])
+    assert "no-store" in response.headers["cache-control"]
+
+
+def test_home_deadlines_personal(client, article, auth):
+    today = ranking.now().date()
+    article("mine", owner="AAA", title=f"Сдать отчёт не позднее {today:%d.%m.%Y}")
+    article("theirs", owner="BBB", title=f"Подать заявку до {today}")
+    article("not-a-deadline", owner="AAA", extract={"effective_date": today.isoformat()})
+    item, = client.get("/api/home/deadlines", headers=auth()).json()["items"]
+    assert item["id"] == "mine" and item["due_source"] == "news"
+    assert item["due_date"] == today.isoformat()
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("До 1 декабря нужно передать сведения о мигрантах.", "2026-12-01"),
+    ("Срок подачи заявок истекает 30 ноября 2026 года.", "2026-11-30"),
+    ("Прогноз погоды до 2 декабря.", None),
+    ("Форум пройдёт до 3 декабря. Подать заявку можно на сайте.", None),
+    ("Оплатить налог до 30 ноября 2030 года.", None),
+    ("Подать заявку до 26 ноября. Торги состоятся 1 декабря.", None),
+    ("Сбор документов до 1 декабря отменён.", None),
+])
+def test_home_deadline_is_action_not_event(text, expected):
+    from app.deadlines import nearest_action
+    today = datetime(2026, 11, 28).date()
+    result = nearest_action("Обзор", text, today, today)
+    assert (result[0].isoformat() if result else None) == expected
 
 
 def test_shared_url_and_company_cluster_boundaries(article, client, auth):
@@ -94,7 +138,7 @@ def test_feed_search_pagination_status_etag(client, auth, article, monkeypatch):
     assert len(client.get("/api/feed", headers=auth()).json()["items"]) <= config.FEED_SIZE
 
 
-def test_bank_ref_cache_reuse_and_invalidation(article, monkeypatch):
+def test_untriaged_card_never_uses_bank_search(article, monkeypatch):
     article("a-cache")
     calls = []
 
@@ -105,13 +149,13 @@ def test_bank_ref_cache_reuse_and_invalidation(article, monkeypatch):
     monkeypatch.setattr(search, "bank_refs_for", refs)
     for _ in range(2):
         ranking.feed("AAA", "cfo", triage_on=False)
-    assert len(calls) == 1
+    assert not calls
     db.ex("INSERT INTO kb_docs(id) VALUES('fresh')")
     ranking.feed("AAA", "cfo", triage_on=False)
-    assert len(calls) == 2
+    assert not calls
     search.invalidate()
     ranking.feed("AAA", "cfo", triage_on=False)
-    assert len(calls) == 3
+    assert not calls
 
 
 def test_zero_score_own_news_remains_visible(article):
@@ -134,20 +178,19 @@ def test_validates_each_llm_entry_separately(article, monkeypatch):
     assert cards["2"]["effective_date"] == "2027-03-01"
 
 
-def test_schedules_and_atomic_rejection(client, auth):
-    member = client.get("/api/team", headers=auth()).json()["members"][0]["id"]
-    body = {"ids": [member], "schedules": {member: {"frequency": "day", "timezone": "Europe/Moscow"}}}
-    saved = client.put("/api/team", json=body, headers=auth()).json()["members"][0]
-    assert saved["frequency"] == "day" and saved["timezone"] == "Europe/Moscow"
-    assert datetime.fromisoformat(saved["next_run_at"]).hour == 6
-    url = f"/api/team/{member}/schedule"
-    changed = client.put(url, headers=auth(), json={"frequency": "week", "timezone": "America/New_York"}).json()
-    assert datetime.fromisoformat(changed["next_run_at"]).weekday() == 0
-    body["schedules"] = {member: {"frequency": "day", "timezone": "Bad/Zone"}}
-    assert client.post("/api/team", json=body, headers=auth()).status_code == 422
-    assert client.get("/api/team", headers=auth()).json()["members"][0]["frequency"] == "week"
-    assert client.put(url, headers=auth(), json={"frequency": "off"}).json()["next_run_at"] is None
-    assert team.next_run_at("week", "America/New_York", datetime.fromisoformat("2026-03-06T18:00:00+00:00")) == "2026-03-09T13:00:00+00:00"
+def test_helper_chats_merge_into_alfi(client, auth):
+    """Миграция «только Альфи»: переписки помощников сливаются в переписку Альфи, данные команды удаляются."""
+    db.kv_set("chat:AAA|cfo|ved", [{"role": "user", "content": "про курс", "ts": "2026-01-02"}])
+    db.kv_set("chat:AAA|cfo", [{"role": "user", "content": "общий", "ts": "2026-01-01"}])
+    db.kv_set("chat:AAA|cfo|money|news:n1", [{"role": "user", "content": "про ставку", "ts": "2026-01-03"}])
+    db.kv_set("team:AAA|cfo", {"ids": ["ved"]})
+    with db.transaction() as connection:
+        db._drop_helpers(connection)
+    assert [m["content"] for m in db.kv_get("chat:AAA|cfo")] == ["общий", "про курс"]
+    assert db.kv_get("chat:AAA|cfo|news:n1")[0]["content"] == "про ставку"
+    assert db.kv_get("chat:AAA|cfo|ved") is None and db.kv_get("team:AAA|cfo") is None
+    titles = [item["title"] for item in client.get("/api/chats", headers=auth()).json()["items"]]
+    assert "общий" in titles
 
 
 def test_smart_feed_search_stems_order_synonyms_and_body(client, auth, article):
@@ -187,28 +230,29 @@ def test_search_news_uses_extract_entities_and_synonyms(article):
     assert hits and hits[0]["news_id"] == "n-rate"
 
 
-def test_exa_filters_tenders_and_recognizes_new_sources(monkeypatch):
-    captured_kwargs = {}
+def test_source_of_url_recognizes_known_sites():
+    assert news.source_of_url("https://www.dp.ru/a/2026/11/28/grain") == ("dp", "Деловой Петербург")
+    assert news.source_of_url("https://www.consultant.ru/law/hotdocs/1") == ("consultant", "КонсультантПлюс")
+    assert news.source_of_url("https://unknown-site.ru/news/1") == ("web", "unknown-site.ru")
 
-    def fake_search(q, **kwargs):
-        captured_kwargs.update(kwargs)
-        return [
-            {"url": "https://tendik.ru/tender/eis223/123", "title": "КО №233 Поставка металлопроката", "text": "тендер", "published": None},
-            {"url": "https://example.ru/catalog/price/1", "title": "Цены на дизельное топливо в городе", "text": "прайс", "published": None},
-            {"url": "https://buh.ru/articles/nalogooblozhenie/", "title": "Налогообложение | БУХ.1С", "text": "раздел", "published": None},
-            {"url": "https://www.dp.ru/a/2026/11/28/grain", "title": "Экспорт зерна из портов вырос на 15%", "text": "Полный текст новости", "published": None},
-            {"url": "https://www.consultant.ru/law/hotdocs/1", "title": "ФНС утвердила новую форму декларации", "text": "Текст документа", "published": None},
-        ]
 
-    monkeypatch.setattr(exa, "search", fake_search)
-    items, err = news.fetch_exa("экспорт зерна")
-    assert err is None
-    assert captured_kwargs["category"] == "news"
-    assert "tendik.ru" in captured_kwargs["exclude_domains"]
-    assert [(it["source_id"], it["source"]) for it in items] == [
-        ("dp", "Деловой Петербург"),
-        ("consultant", "КонсультантПлюс"),
-    ]
+def test_ingest_uses_only_rss(monkeypatch):
+    called = []
+
+    def fake_feed(feed):
+        called.append(feed[0])
+        return [], None
+
+    def exa_must_not_be_called(*_, **__):
+        raise AssertionError("сбор новостей не должен ходить в Exa")
+
+    monkeypatch.setattr(news, "FEEDS", [("rbc", "РБК", "https://rssexport.rbc.ru/rbcnews/news/30/full.rss")])
+    monkeypatch.setattr(news, "fetch_feed", fake_feed)
+    monkeypatch.setattr(exa, "_call", exa_must_not_be_called)
+    result = news.ingest(extract=False)
+    assert result["status"] == "ok"
+    assert called == ["rbc"]
+    assert not hasattr(news, "fetch_exa")
 
 
 def test_submitted_news_never_enters_shared_pool(client, auth, article, monkeypatch):
@@ -241,8 +285,7 @@ def test_submitted_news_never_enters_shared_pool(client, auth, article, monkeypa
 
     # Общий сбор (tag_new, cluster, ingest) не трогает и не считает приватную новость
     monkeypatch.setattr(news, "FEEDS", [])
-    monkeypatch.setattr(news, "EXA_QUERIES", [])
-    ing = news.ingest(use_exa=False, extract=False)
+    ing = news.ingest(extract=False)
     assert ing["total"] == before_counts
     assert ing["sources"] == 1  # только источник pub-1, без «Добавлено вами»
     assert db.q1("SELECT cluster_id, user_uid FROM news WHERE id=?", (sub_id,)) == {"cluster_id": sub_id, "user_uid": "AAA"}

@@ -181,7 +181,7 @@ def cookie_secure(request) -> bool:
 
 
 # ---------- RBAC инструментов агента ----------
-BASE_TOOLS = {"get_company_profile", "search_news", "get_news", "search_bank_analytics", "get_bank_forecasts", "web_search", "fetch_page"}
+BASE_TOOLS = {"get_company_profile", "search_news", "get_news", "search_bank_analytics", "get_bank_forecasts", "fetch_page"}
 ROLE_TOOLS: dict[str, set[str]] = {
     "owner": BASE_TOOLS | {"get_counterparties", "get_group_structure", "get_linked_companies"},
     "ceo": BASE_TOOLS | {"get_counterparties", "get_group_structure", "get_linked_companies"},

@@ -18,13 +18,13 @@ def content() -> dict:
     s = _since(5)
     a = db.q1(f"""SELECT COUNT(*) n, COUNT(DISTINCT source) src, COUNT(DISTINCT cluster_id) ev,
                         SUM(CASE WHEN extract_json IS NOT NULL THEN 1 ELSE 0 END) ext,
-                        SUM(CASE WHEN origin='exa' THEN 1 ELSE 0 END) exa, SUM(CASE WHEN origin='rss' THEN 1 ELSE 0 END) rss,
+                        SUM(CASE WHEN origin='rss' THEN 1 ELSE 0 END) rss,
                         SUM(CASE WHEN tags_json LIKE '%"business":true%' THEN 1 ELSE 0 END) biz
                  FROM news WHERE published >= ? AND {db.public_news_clause()}""", (s,))
     n = a["n"] or 1
     last = db.q1("SELECT * FROM ingest_log ORDER BY id DESC LIMIT 1")
     return {"news_5d": a["n"], "sources": a["src"], "events": a["ev"], "dedup_ratio": round(1 - (a["ev"] or 0) / n, 3),
-            "business_share": round((a["biz"] or 0) / n, 3), "extracted": a["ext"], "rss": a["rss"], "exa": a["exa"],
+            "business_share": round((a["biz"] or 0) / n, 3), "extracted": a["ext"], "rss": a["rss"],
             "last_ingest": last["finished"] if last else None,
             "kb": db.q1("""SELECT COUNT(DISTINCT doc_id) docs, SUM(kind='thesis') theses, SUM(kind='forecast') forecasts,
                                   SUM(kind='thesis' AND quote_verified=1) verified FROM kb_chunks""")}

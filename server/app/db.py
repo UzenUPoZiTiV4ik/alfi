@@ -112,11 +112,6 @@ CREATE TABLE IF NOT EXISTS feedback_state (
   PRIMARY KEY(user_uid, role, news_id)
 );
 CREATE TABLE IF NOT EXISTS feedback_totals (key TEXT PRIMARY KEY, weights_json TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS team_schedules (
-  uid TEXT NOT NULL, role TEXT NOT NULL, member_id TEXT NOT NULL,
-  frequency TEXT NOT NULL, timezone TEXT NOT NULL, next_run_at TEXT,
-  PRIMARY KEY(uid, role, member_id)
-);
 CREATE TABLE IF NOT EXISTS content_revision (id INTEGER PRIMARY KEY CHECK(id=1), feed INTEGER NOT NULL, kb INTEGER NOT NULL);
 INSERT OR IGNORE INTO content_revision VALUES(1,0,0);
 CREATE TABLE IF NOT EXISTS schema_migrations (name TEXT PRIMARY KEY);
@@ -172,7 +167,7 @@ def init() -> None:
     conn().executescript(SCHEMA)
     with transaction() as connection:
         # Revision counters keep feed/KB caches coherent across processes and bulk imports.
-        for table in ("news", "kb_docs", "kb_chunks", "triage", "feedback_state", "insights", "clarifications", "kv", "team_schedules", "ingest_log", "companies"):
+        for table in ("news", "kb_docs", "kb_chunks", "triage", "feedback_state", "insights", "clarifications", "kv", "ingest_log", "companies"):
             assignment = "feed=feed+1,kb=kb+1" if table.startswith("kb_") else "feed=feed+1"
             for operation in ("INSERT", "UPDATE", "DELETE"):
                 connection.execute(f"""CREATE TRIGGER IF NOT EXISTS rev_{table}_{operation} AFTER {operation} ON {table}
@@ -216,6 +211,54 @@ def init() -> None:
             if "created" not in res_cols:
                 connection.execute("ALTER TABLE llm_reservations ADD COLUMN created REAL DEFAULT 0")
             connection.execute("INSERT INTO schema_migrations(name) VALUES(?)", (migration_v3,))
+
+        migration_v4 = "only_alfi_v4"
+        if not connection.execute("SELECT 1 FROM schema_migrations WHERE name=?", (migration_v4,)).fetchone():
+            _drop_helpers(connection)
+            connection.execute("INSERT INTO schema_migrations(name) VALUES(?)", (migration_v4,))
+
+        migration_v5 = "rss_only_news_v5"
+        if not connection.execute("SELECT 1 FROM schema_migrations WHERE name=?", (migration_v5,)).fetchone():
+            _drop_exa_news(connection)
+            connection.execute("INSERT INTO schema_migrations(name) VALUES(?)", (migration_v5,))
+
+
+def _drop_exa_news(connection) -> None:
+    """Поиск Exa больше не источник новостей: убираем собранное им из общего пула.
+
+    У новостей, чей представитель кластера был из Exa, кластер временно становится самой новостью,
+    следующий сбор (news.cluster) заново склеит события. Готовые демо-подборки пересобираются."""
+    connection.execute("DELETE FROM news WHERE origin='exa' AND COALESCE(user_uid,'')=''")
+    connection.execute("""UPDATE news AS n SET cluster_id=id WHERE cluster_id IS NOT NULL
+                          AND NOT EXISTS (SELECT 1 FROM news AS rep WHERE rep.id=n.cluster_id)""")
+    connection.execute("DELETE FROM demo_feed_picks")
+
+
+def _drop_helpers(connection) -> None:
+    """Агенты-помощники убраны, остался один Альфи.
+
+    Переписки с помощниками («chat:uid|role|helper[|news:id]») сливаются в переписку Альфи по тому же событию,
+    сообщения идут по времени, хранятся последние 12. Состав команды, выбор ИИ и расписания рассылки удаляются."""
+    merged: dict[str, list[dict]] = {}
+    stamps: dict[str, str] = {}
+    for key, value, ts in connection.execute("SELECT k, v, ts FROM kv WHERE k LIKE 'chat:%'").fetchall():
+        parts = key.split("|")
+        # chat:uid | role | [helper] | [news:id]
+        if len(parts) < 3 or parts[2].startswith("news:"):
+            target = key
+        else:
+            target = "|".join(parts[:2] + parts[3:])
+        merged.setdefault(target, []).extend(unj(value, []) or [])
+        stamps[target] = max(stamps.get(target, ""), ts or "")
+        if target != key:
+            connection.execute("DELETE FROM kv WHERE k=?", (key,))
+    for target, items in merged.items():
+        items.sort(key=lambda message: message.get("ts") or "")
+        connection.execute("INSERT OR REPLACE INTO kv(k,v,ts) VALUES(?,?,?)", (target, j(items[-12:]), stamps[target]))
+    connection.execute("DELETE FROM kv WHERE substr(k, 1, 5) = 'team:' OR substr(k, 1, 8) = 'team_ai:'")
+    for operation in ("INSERT", "UPDATE", "DELETE"):
+        connection.execute(f"DROP TRIGGER IF EXISTS rev_team_schedules_{operation}")
+    connection.execute("DROP TABLE IF EXISTS team_schedules")
 
 
 def q(sql: str, args: Iterable[Any] = ()) -> list[dict]:

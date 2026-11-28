@@ -42,6 +42,13 @@ _lock = threading.Lock()
 _generation = 0
 _kb: dict | None = None
 
+# Период, направление изменения и подпись прогноза сами по себе не связывают две новости.
+_BANK_NOISE = set(nlp.stems(
+    "январь февраль март апрель май июнь июль август сентябрь октябрь ноябрь декабрь "
+    "год месяц день неделя квартал полугодие рост вырос снизился снижение повышение "
+    "уровень показатель данные прогноз альфа банк россия рф российский"
+))
+
 
 def invalidate() -> None:
     global _kb, _generation
@@ -80,10 +87,12 @@ def _kb_index() -> dict:
             rows = db.q("""SELECT c.id, c.doc_id, c.kind, c.page, c.text, c.quote, c.quote_verified, c.factors_json, c.sectors_json,
                                   c.stance, c.horizon, d.title doc_title, d.date doc_date, d.stale, d.meta_json
                            FROM kb_chunks c JOIN kb_docs d ON d.id=c.doc_id""")
-            docs = [nlp.stems(f"{r['text']} {r['quote'] or ''} {r['doc_title']}") for r in rows]
+            chunks = [nlp.stems(f"{r['text']} {r['quote'] or ''}") for r in rows]
+            docs = [words + nlp.stems(row['doc_title']) for words, row in zip(chunks, rows)]
             row_dates = [_kb_doc_date(r.get("doc_date")) for r in rows]
             newest_date = max((dt for dt, r in zip(row_dates, rows) if dt is not None and not r["stale"]), default=None)
-            _kb = {"revision": revision, "rows": rows, "bm": nlp.BM25(docs), "dates": row_dates, "newest_date": newest_date}
+            _kb = {"revision": revision, "rows": rows, "bm": nlp.BM25(docs), "chunk_bm": nlp.BM25(chunks),
+                   "dates": row_dates, "newest_date": newest_date}
         return _kb
 
 
@@ -134,10 +143,22 @@ def _extract_fields(row: dict) -> tuple[str, list[str], list[str], list[str]]:
 
 
 def search_news(query: str, k: int = 8, days: int | None = 14, exclude: set[str] | None = None,
-                uid: str | None = None) -> list[dict]:
+                uid: str | None = None, *, headline_first: bool = False) -> list[dict]:
     now_dt = datetime.now(timezone.utc)
     since = (now_dt - timedelta(days=days)).isoformat() if days else ""
     visible, args = db.news_visibility_clause(uid)
+    if headline_first:
+        # Быстрый фоновый поиск: не строим полный BM25-корпус по тысячам посторонних статей.
+        titles = db.q(f"SELECT id,title FROM news WHERE {visible} AND published>=? ORDER BY published DESC",
+                      (*args, since))
+        words = set(nlp.stems(query))
+        scored = [(len(words.intersection(nlp.stems(row['title']))), row['id']) for row in titles
+                  if row['id'] not in (exclude or ())]
+        shortlist = [nid for score, nid in sorted(scored, key=lambda item: -item[0])[:32] if score]
+        if not shortlist:
+            return []
+        visible += ' AND id IN (' + ','.join('?' for _ in shortlist) + ')'
+        args = (*args, *shortlist)
     rows = db.q(f"""SELECT id,url,title,text,source,source_id,published,cluster_id,user_uid,extract_json,tags_json FROM news
                     WHERE {visible} AND COALESCE(published,'') >= ? ORDER BY published DESC""", (*args, since))
     docs: list[list[str]] = []
@@ -184,7 +205,7 @@ def search_news(query: str, k: int = 8, days: int | None = 14, exclude: set[str]
             s *= 1.25
         age_days = max(0.0, (now_dt - dates.parse_utc_safe(r["published"], now_dt)).total_seconds() / 86400)
         recency = 0.88 + 0.24 * math.exp(-age_days / max(2.0, window_days * 0.5))
-        trust = 0.88 + 0.24 * SOURCE_TRUST.get(r.get("source_id") or "exa", 0.62)
+        trust = 0.88 + 0.24 * SOURCE_TRUST.get(r.get("source_id") or "web", 0.62)
         ranked.append((s * recency * trust, i))
     ranked.sort(key=lambda x: -x[0])
     excluded = exclude or set()
@@ -289,12 +310,19 @@ def filter_feed_items(items: list[dict], query: str, uid: str | None = None) -> 
 
 
 def search_kb(query: str, k: int = 8, factors: list[str] | None = None, sectors: list[str] | None = None,
-              kinds: tuple[str, ...] = ("thesis", "forecast", "para"), allow_stale: bool = True, session: dict | None = None) -> list[dict]:
+              kinds: tuple[str, ...] = ("thesis", "forecast", "para"), allow_stale: bool = True, session: dict | None = None,
+              *, for_news: bool = False) -> list[dict]:
     """Тезисы получают буст 1,25, устаревшие документы коэффициент 0,6,
     совпадение фактора/отрасли тезиса с запросом ещё +30%."""
+    if k <= 0:
+        return []
     ix = _kb_index()
-    q = expand(query, factors, sectors)
-    sc = ix["bm"].scores(q)
+    if for_news:
+        # Название отчёта относится сразу ко всем его тезисам и не доказывает связь с новостью.
+        terms = dict.fromkeys(word for word in nlp.stems(query) if word.isalpha() and word not in _BANK_NOISE)
+        sc = ix["chunk_bm"].scores(list(terms))
+    else:
+        sc = ix["bm"].scores(expand(query, factors, sectors))
     fs, ss = set(factors or []), set(sectors or [])
     ranked = []
     for i, s in enumerate(sc):
@@ -306,6 +334,9 @@ def search_kb(query: str, k: int = 8, factors: list[str] | None = None, sectors:
         if r["kind"] not in kinds or (r["stale"] and not allow_stale):
             continue
         rf, rs = set(db.unj(r["factors_json"], [])), set(db.unj(r["sectors_json"], []))
+        tag_match = bool(fs & rf or ss & rs)
+        if for_news and (not tag_match or (ss and rs and ss.isdisjoint(rs))):
+            continue
         s *= 1.25 if r["kind"] == "thesis" else (1.1 if r["kind"] == "forecast" else 1.0)
         s *= 0.6 if r["stale"] else 1.0
         doc_dt = ix["dates"][i]
@@ -315,7 +346,7 @@ def search_kb(query: str, k: int = 8, factors: list[str] | None = None, sectors:
             s *= 1.0 + 0.25 * math.exp(-age_days / 30.0)
             if r["kind"] == "forecast" and age_days > 25:
                 s *= 0.85
-        if fs & rf or ss & rs:
+        if tag_match:
             s *= 1.3
         ranked.append((s, r, rf, rs))
     ranked.sort(key=lambda x: -x[0])
@@ -335,10 +366,10 @@ def search_kb(query: str, k: int = 8, factors: list[str] | None = None, sectors:
 
 
 def bank_refs_for(factors: list[str], sectors: list[str], query: str, session: dict, k: int = 2) -> list[dict]:
-    """Ссылки на аналитику банка для карточки ленты.
+    """Свежие тезисы для карточки ленты по тегам и тексту самой новости."""
+    return search_kb(query, k, factors, sectors, kinds=("thesis",), allow_stale=False, session=session, for_news=True)
 
-    Строгий фильтр: тезис про тот же фактор или ту же отрасль и не из устаревшего материала,
-    иначе к новости про пшеницу подставлялся обзор золота."""
-    fs, ss = set(factors), set(sectors)
-    res = search_kb(query, k=12, factors=factors, sectors=sectors, kinds=("thesis",), allow_stale=False, session=session)
-    return [r for r in res if (fs & set(r["factors"]) or ss & set(r["sectors"])) and r["score"] >= 3][:k]
+
+def bank_candidates_for(factors: list[str], sectors: list[str], query: str, session: dict, k: int = 3) -> list[dict]:
+    """Свежие тезисы и прогнозы, из которых можно выбрать ссылку на аналитику банка."""
+    return search_kb(query, k, factors, sectors, kinds=("thesis", "forecast"), allow_stale=False, session=session, for_news=True)

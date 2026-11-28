@@ -190,8 +190,8 @@ def test_insight_needs_review_and_preserves_additional_source_urls(article, monk
 def test_chat_scoped_by_event_preserves_refs_and_clarifications(client, auth, article, monkeypatch):
     n1 = article("ev1", title="Ставка ЦБ осталась 14%", url="https://news.test/ev1")
     n2 = article("ev2", title="Пошлины на зерно снижены", url="https://news.test/ev2")
-    assert agent.chat_key("AAA", "cfo", None, n1) != agent.chat_key("AAA", "cfo", None, n2)
-    assert agent.chat_key("AAA", "cfo", None, n1) != agent.chat_key("BBB", "cfo", None, n1)
+    assert agent.chat_key("AAA", "cfo", n1) != agent.chat_key("AAA", "cfo", n2)
+    assert agent.chat_key("AAA", "cfo", n1) != agent.chat_key("BBB", "cfo", n1)
 
     # Имитируем ответ чата с уточнением пользователя по ev1
     monkeypatch.setattr(agent.llm, "chat", lambda msgs, **kw: {
@@ -646,3 +646,64 @@ def test_repair_second_pass_drops_conflicting_outdated_bank_analytics(article, m
     assert saved["contradictions"] == []
     assert saved["bank_view"] == {"summary": "", "points": [], "coverage": "none"}
     assert "bank:consumption:t11" not in saved["sources"]
+
+
+def test_ranking_prioritizes_important_macro_and_demotes_foreign_or_low_urgency(article):
+    db.ex(
+        "INSERT OR REPLACE INTO companies(uid,sector,okved,okved_name,revenue,region,loa) VALUES(?,?,?,?,?,?,?)",
+        ("FUEL_R", "fuel", "46.71", "Торговля оптовая топливом", 38e9, "г. Москва", 1.0),
+    )
+    profile.invalidate_cache()
+    now_iso = datetime.now(timezone.utc).isoformat()
+
+    def add_news(nid, title, tags, extract):
+        db.ex(
+            """INSERT INTO news(id,url,title,text,source,source_id,origin,published,fetched,cluster_id,tags_json,extract_json)
+               VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (nid, f"https://t.test/{nid}", title, title, "Интерфакс", "interfax", "rss",
+             now_iso, now_iso, nid, db.j({"business": True, **tags}), db.j({"business": True, **extract})),
+        )
+
+    add_news(
+        "ru-ban",
+        "Россия продлила запрет на экспорт авиакеросина до весны 2027 года",
+        {"sectors": {"fuel": 2}, "factors": {"oil": 2, "trade": 2}, "regions": [], "countries": []},
+        {"scope": "macro", "event_type": "другое", "sectors": ["fuel"], "factors": [{"id": "oil", "strength": 3}], "materiality": 5},
+    )
+    add_news(
+        "cb-rate",
+        "В ЦБ предупредили, что не будут торопиться со снижением ключевой ставки",
+        {"sectors": {"finance": 1}, "factors": {"rate": 2, "inflation": 1}, "regions": [], "countries": []},
+        {"scope": "macro", "event_type": "прогноз", "sectors": ["finance"],
+         "factors": [{"id": "rate", "strength": 3}, {"id": "inflation", "strength": 2}], "materiality": 5},
+    )
+    add_news(
+        "czech-tax",
+        "В Чехии введут чрезвычайный налог на возросшую маржу нефтепереработки",
+        {"sectors": {"fuel": 2}, "factors": {"tax": 2, "oil": 2}, "regions": [], "countries": []},
+        {"scope": "macro", "event_type": "закон", "sectors": ["fuel"], "factors": [{"id": "tax", "strength": 3}], "materiality": 4},
+    )
+    add_news(
+        "far-plan",
+        "К 2030 году в отрасли обещают построить новый терминал хранения топлива",
+        {"sectors": {"fuel": 2}, "factors": {"oil": 2}, "regions": [], "countries": []},
+        {"scope": "sector", "event_type": "прогноз", "sectors": ["fuel"], "factors": [{"id": "oil", "strength": 2}], "materiality": 3},
+    )
+
+    # Проверяем скоринг до триажа: прямое российское событие и макро ЦБ сильно выше внутреннего налога в Чехии
+    s_ban = ranking.reasons_for("FUEL_R", "cfo", "ru-ban")["score"]
+    s_cb = ranking.reasons_for("FUEL_R", "cfo", "cb-rate")["score"]
+    s_cz = ranking.reasons_for("FUEL_R", "cfo", "czech-tax")["score"]
+    assert s_ban > s_cb > config.FEED_THRESHOLD
+    assert s_cz < s_ban * 0.25
+
+    # Проверяем сортировку после триажа: urgency=2 ("важно") идёт строго выше urgency=1 ("к сведению")
+    key = ranking.pkey("FUEL_R", "cfo")
+    db.ex("INSERT OR REPLACE INTO triage(key,news_id,data_json,created) VALUES(?,?,?,?)",
+          (key, "far-plan", db.j({"i": 1, "headline": "План к 2030", "why": "Отрасль", "kind": "chance", "urgency": 1, "relevant": True}), now_iso))
+    db.ex("INSERT OR REPLACE INTO triage(key,news_id,data_json,created) VALUES(?,?,?,?)",
+          (key, "cb-rate", db.j({"i": 2, "headline": "Ставка ЦБ остаётся высокой", "why": "Кредиты", "kind": "risk", "urgency": 2, "relevant": True}), now_iso))
+    ids = [it["id"] for it in ranking.feed("FUEL_R", "cfo", triage_on=False)["items"]]
+    assert ids[0] == "ru-ban"
+    assert ids.index("cb-rate") < ids.index("far-plan")
+    assert "czech-tax" not in ids or ids.index("cb-rate") < ids.index("czech-tax")

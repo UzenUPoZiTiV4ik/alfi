@@ -1,4 +1,4 @@
-"""Сбор новостей: RSS + отраслевые запросы Exa, очистка, дедупликация, кластеризация событий,
+"""Сбор новостей: только RSS-ленты, очистка, дедупликация, кластеризация событий,
 разметка правилами и структурное извлечение LLM (Gemma пачками по 12).
 """
 from __future__ import annotations
@@ -14,7 +14,7 @@ from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 
 import httpx
 
-from . import config, dates, db, exa, llm, nlp, security
+from . import config, dates, db, llm, nlp, security
 from .security import wrap_untrusted
 from .taxonomy import (COUNTRY_STEMS, DOMAIN_SOURCES, FACTORS, SECTORS, SOURCE_TRUST, count_hits, region_stem)
 
@@ -61,41 +61,9 @@ FEEDS = [
     ("gxpnews", "GxP News", "https://gxpnews.net/feed/"),
 ]
 
-# По одному запросу на каждую отрасль и ключевую макротему. Только /search type=auto + category=news.
-EXA_QUERIES = [
-    "экспорт пшеницы цены зерно Россия новости", "цены на сталь и металлопрокат Россия", "цены на нефть бензин дизель биржа Россия",
-    "застройщики ипотека продажи жилья новости", "розничная торговля спрос потребители ритейл", "производство напитков пиво акцизы",
-    "рынок продуктов питания цены молоко мясо сахар", "логистика грузоперевозки РЖД тарифы", "авторынок автозапчасти утильсбор",
-    "электроэнергия тарифы генерация энергетика", "химическая промышленность удобрения экспорт", "фармацевтика лекарства регулирование",
-    "машиностроение заказы оборудование импортозамещение", "IT-компании налоговые льготы отрасль", "электроника импорт поставки",
-    "оптовая торговля дистрибьюторы параллельный импорт поставки Россия", "стройматериалы цемент бетон древесина цены Россия",
-    "общепит рестораны гостиницы туризм сфера услуг Россия", "лизинг страхование корпоративное кредитование банки Россия",
-    "ключевая ставка Банк России решение", "курс рубля юань доллар прогноз", "налоговые изменения бизнес НДС налог на прибыль",
-    "федеральный бюджет госрасходы субсидии бизнесу", "санкции экспорт импорт ограничения ВЭД",
-    "рынок труда дефицит кадров зарплаты МРОТ бизнес Россия",
-]
-
-# Домены-агрегаторы тендеров, справочников цен, маркетплейсов и соцсетей: не новостные источники.
-EXA_EXCLUDED_DOMAINS = [
-    "tendik.ru", "poisktenderov.ru", "b2b-center.ru", "rostender.info", "synapsenet.ru",
-    "zakupki.gov.ru", "torgi.gov.ru", "bicotender.ru", "tenderplan.ru", "card-oil.ru",
-    "avito.ru", "hh.ru", "superjob.ru", "wildberries.ru", "ozon.ru", "market.yandex.ru",
-    "youtube.com", "vk.com", "t.me", "wikipedia.org",
-]
-_EXCLUDED_DOMAINS_SET = frozenset(EXA_EXCLUDED_DOMAINS)
-_NON_NEWS_PATH_RX = re.compile(
-    r"/(?:tender|tenders|zakupk[ai]|lot|lots|auction|vacancy|vacancies|catalog|product|products|price|prices|fuel-cost)/",
-    re.IGNORECASE,
-)
-_NON_NEWS_TITLE_RX = re.compile(
-    r"(?:^КО\s*№|\bтендер\b|\bзакупк[аи]\s*№|\b44-фз\b|\b223-фз\b|прайс-лист)",
-    re.IGNORECASE,
-)
-
 UA = {"User-Agent": "Mozilla/5.0 (AlfiInsights/0.1; +https://alfabank.ru)"}
 _TAG = re.compile(r"<[^>]+>")
 _WS = re.compile(r"\s+")
-_CYR = re.compile(r"[а-яё]", re.IGNORECASE)
 
 
 def now() -> datetime:
@@ -211,46 +179,7 @@ def source_of_url(url: str) -> tuple[str, str]:
     for dom, (sid, name) in DOMAIN_SOURCES.items():
         if host == dom or host.endswith("." + dom):
             return sid, name
-    return "exa", host
-
-
-_WORD_RX = re.compile(r"[а-яёa-z0-9]+", re.IGNORECASE)
-
-
-def is_non_news(url: str, title: str) -> bool:
-    """Отсеивает тендерные площадки, прайс-листы, каталоги и пустые рубрикаторы из выдачи Exa."""
-    p = urlparse(url or "")
-    host = p.netloc.lower().removeprefix("www.")
-    if any(host == d or host.endswith("." + d) for d in _EXCLUDED_DOMAINS_SET):
-        return True
-    if _NON_NEWS_PATH_RX.search(p.path or ""):
-        return True
-    clean_t = clean_title(title)
-    core = clean_t
-    for sep in (" | ", " — ", " - "):
-        if sep in core:
-            core = core.split(sep, 1)[0].strip()
-    if len(_WORD_RX.findall(core)) < 3 or _NON_NEWS_TITLE_RX.search(clean_t):
-        return True
-    return False
-
-
-def fetch_exa(q: str) -> tuple[list[dict], str | None]:
-    try:
-        start = (now() - timedelta(days=5)).strftime("%Y-%m-%dT00:00:00.000Z")
-        res = exa.search(q, num=10, start_date=start, text_chars=1500,
-                         category="news", exclude_domains=EXA_EXCLUDED_DOMAINS)
-    except Exception as e:  # noqa: BLE001
-        return [], f"exa «{q[:30]}»: {type(e).__name__}"
-    out = []
-    for x in res:
-        title = clean_title(x["title"])
-        if not x["url"] or not title or not _CYR.search(title) or is_non_news(x["url"], title):
-            continue
-        sid, name = source_of_url(x["url"])
-        out.append({"url": x["url"], "title": title, "text": clean_text(x["text"])[:6000], "source_id": sid,
-                    "source": name, "origin": "exa", "published": _date(x["published"])})
-    return out, None
+    return "web", host
 
 
 def nid(url: str, user_uid: str | None = None) -> str:
@@ -359,7 +288,7 @@ def tag_new() -> int:
 # ---------- Кластеризация событий ----------
 def _rep_rank(row: dict) -> tuple:
     text_len = len((row.get("text") or "").strip())
-    trust = SOURCE_TRUST.get(row.get("source_id") or "exa", 0.6)
+    trust = SOURCE_TRUST.get(row.get("source_id") or "web", 0.6)
     has_extract = 1 if row.get("extract_json") else 0
     return (1 if text_len >= 350 else 0, has_extract, round(trust, 2), text_len)
 
@@ -526,16 +455,13 @@ def extract_pending(limit: int | None = None, batch: int = 12) -> tuple[int, flo
 _ingest_lock = __import__("threading").Lock()
 
 
-def ingest(use_exa: bool | None = None, extract: bool = True) -> dict:
+def ingest(extract: bool = True) -> dict:
     if not _ingest_lock.acquire(blocking=False):
         return {"status": "busy"}
     try:
         t0 = time.time()
         started = now().isoformat()
-        use_exa = config.INGEST_USE_EXA if use_exa is None else use_exa
         jobs = [lambda f=f: fetch_feed(f) for f in FEEDS]
-        if use_exa:
-            jobs += [lambda q=q: fetch_exa(q) for q in EXA_QUERIES]
         items, errors = [], []
         with ThreadPoolExecutor(max_workers=14) as ex:
             for got, err in ex.map(lambda f: f(), jobs):
@@ -570,7 +496,7 @@ def state() -> dict:
         last["errors"] = db.unj(last.pop("errors_json"), [])
     return {"last": last, "running": _ingest_lock.locked(),
             "total": db.q1(f"SELECT COUNT(*) n FROM news WHERE {db.public_news_clause()}")["n"],
-            "feeds": len(FEEDS), "exa_queries": len(EXA_QUERIES), "exa_used_today": exa.used_today()}
+            "feeds": len(FEEDS)}
 
 
 def get(news_id: str, uid: str | None = None) -> dict | None:

@@ -122,8 +122,14 @@ function dayLabel(iso) {
 }
 
 // Оценка и срок из разбора, а для старых разборов без этих полей берём их из карточки ленты
+// Служебные метки атрибуции попадали в basis у ранних разборов вместо пояснения расчёта
+const BASIS_TAGS = new Set(['ai', 'bank', 'bank+ai']);
+
 function impactOf(r, it) {
-  if (r.impact && r.impact.estimate) return r.impact;
+  if (r.impact && r.impact.estimate) {
+    const basis = BASIS_TAGS.has(r.impact.basis) ? '' : r.impact.basis;
+    return { ...r.impact, basis };
+  }
   if (it && it.impact) return { estimate: it.impact, basis: '', direction: ({ risk: 'negative', chance: 'positive' })[it.kind] || 'mixed' };
   return null;
 }

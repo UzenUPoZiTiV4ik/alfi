@@ -53,6 +53,7 @@ def test_fast_insight_is_one_compact_llm_call_with_impact_and_deadline(article, 
     assert saved["readiness"] == "ready"
     assert saved["impact"]["estimate"] == "≈ −35–50 млн ₽ в год к выручке"
     assert saved["impact"]["direction"] == "negative"
+    assert saved["impact"]["basis"] == "Около 0,2% выручки при доле СНТ 5%."
     assert saved["deadline"] == {"date": "2027-01-01", "text": "Новые тарифы вступают в силу"}
     assert not any(rule["id"] == "channels" for rule in saved["rules"])
     step_types = [s["type"] for s in db.q("SELECT type FROM run_steps WHERE run_id=? ORDER BY seq", (run.id,))]

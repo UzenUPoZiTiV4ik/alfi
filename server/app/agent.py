@@ -726,7 +726,10 @@ def verify(r: dict, pool: Pool, main_text: str) -> list[dict]:
 
 def attribute(r: dict) -> None:
     """basis у каждого пункта: bank (только аналитика банка), bank+ai (банк и выводы AI), ai."""
-    for _, it in _all_sourced(r):
+    for key, it in _all_sourced(r):
+        # у оценки влияния в basis лежит пояснение расчёта, а сама оценка всегда вывод AI
+        if key == "impact":
+            continue
         s = it.get("sources", [])
         b = [x for x in s if x.startswith("bank:")]
         it["basis"] = "bank" if b and len(b) == len(s) else "bank+ai" if b else "ai"

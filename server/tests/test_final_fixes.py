@@ -5,7 +5,15 @@ import ast
 from datetime import datetime, timezone
 from pathlib import Path
 
+import pytest
+
 from app import agent, config, dates, db, feedback, ingest, news, nlp, profile, ranking, search, tools
+
+
+@pytest.fixture(autouse=True)
+def deep_insight_mode(monkeypatch):
+    """Тесты этого файла проверяют критика и доработку: они есть только в глубоком режиме разбора."""
+    monkeypatch.setattr(config, "INSIGHT_MODE", "deep")
 
 
 def test_dates_validation_and_safe_parsing():

@@ -18,8 +18,8 @@ from pydantic import BaseModel, Field, ValidationError, field_validator
 from . import config, dates, db, feedback, llm, news, nlp, profile, search
 from .security import wrap_untrusted
 from .taxonomy import (
-    AREAS, EVENT_TYPE_WEIGHT, FACTOR_AREAS, FACTORS, MACRO_FACTORS, MARKET_DIGEST_WORDS,
-    MEGA_REGIONS, ROLES, SECTORS, SELLER_OF, SOURCE_TRUST, TOPICS, count_hits, sector_label,
+    AREAS, EVENT_TYPE_WEIGHT, FACTOR_AREAS, FACTORS, ICON_IDS, ICONS, MACRO_FACTORS, MARKET_DIGEST_WORDS,
+    MEGA_REGIONS, ROLES, SECTORS, SELLER_OF, SOURCE_TRUST, TOPICS, count_hits, icon_for, icon_label, sector_label,
 )
 
 CHANCE_WORDS = ["снижени ставк", "снизил ставк", "снизит ставк", "субсид", "льгот", "господдержк", "поддержк бизнес", "рост спрос",
@@ -82,6 +82,20 @@ class TriageItem(DatedItem):
     # До какого дня компании стоит сделать первое действие (action) и почему именно тогда
     due_date: str | None = None
     due_note: str = ""
+    # Оценка AI «в теории»: сколько событие может стоить или принести компании (₽, % выручки, люди, дни)
+    impact: str = ""
+    icon: str = ""
+
+    @field_validator("impact", mode="before")
+    @classmethod
+    def short_impact(cls, value):
+        return str(value or "").strip()[:90]
+
+    @field_validator("icon", mode="before")
+    @classmethod
+    def known_icon(cls, value):
+        icon_id = str(value or "").strip().lower()
+        return icon_id if icon_id in ICON_IDS else ""
 
     @field_validator("due_date", mode="before")
     @classmethod
@@ -484,7 +498,11 @@ def feed(uid: str, role: str, limit: int | None = None, triage_on: bool = True, 
     top = max((it["score"] for it in items), default=1.0) or 1.0
     for it in items:
         it["relevance"] = _relevance_pct(it["score"], top)
-    pending = [it["id"] for it in items if not it["triaged"]][:24]
+    # Оценки старого формата (без денежного impact) перегоняем после совсем новых новостей
+    outdated = {n["id"] for n, _, tri in selected if isinstance(tri, dict) and "impact" not in tri}
+    pending = [it["id"] for it in items if not it["triaged"]]
+    pending += [it["id"] for it in items if it["id"] in outdated and it["relevant"] is not False]
+    pending = pending[:24]
     if triage_on and pending and llm.budget_state()["spent_rub"] < config.BUDGET_HARD_RUB:
         start_triage(uid, role, pending)
     st = corpus_stats(uid)
@@ -524,12 +542,16 @@ def card(n: dict, s: dict, p: dict, best: float, t: dict | None, insight_readine
     default_urgency = 3 if (s["materiality"] >= 5 and s["parts"]["scope"] >= 0.75) else (2 if s["materiality"] >= 3 else 1)
     urgency = int((t or {}).get("urgency") or default_urgency)
     due = due_for(t, eff, n.get("published"), urgency, now().date())
+    lead = ext.get("summary") or (n.get("text") or "")[:240]
+    icon = (t or {}).get("icon") or icon_for(n["title"], lead, main)
     return {
         "id": n["id"], "title": n["title"], "headline": (t or {}).get("headline") or n["title"],
-        "lead": ext.get("summary") or (n.get("text") or "")[:240], "url": n["url"], "source": n["source"], "source_id": n["source_id"],
+        "lead": lead, "url": n["url"], "source": n["source"], "source_id": n["source_id"],
         "origin": n["origin"], "published": n["published"], "n_sources": n["n_sources"], "user": bool(n["user_uid"]),
         "kind": kind if kind in ("risk", "chance", "mixed") else "risk", "topic": topic, "main_factor": main,
         "main_factor_label": FACTORS[main]["label"] if main else None,
+        "icon": icon, "icon_label": icon_label(icon) or (FACTORS[main]["label"] if main else ""),
+        "impact": (t or {}).get("impact") or "",
         "factors": [{"id": f, "label": FACTORS[f]["label"]} for f in s["factors"]],
         "sectors": [{"id": x, "label": SECTORS[x]["label"]} for x in s["sectors"] if x in SECTORS],
         "relevance": _relevance_pct(s["score"], best), "score": round(s["score"], 4), "parts": s["parts"],
@@ -566,7 +588,10 @@ TRIAGE_PROMPT = """Ты AI-аналитик Альфи для руководит
 "urgency":1-3 (3 — срочный риск или решение в ближайшие дни, 2 — важно в горизонте недели-месяца, 1 — к сведению),"action":"первое действие, до 60 символов, глаголом","effective_date":"YYYY-MM-DD если в новости есть точная дата события/срока, иначе пусто",
 "deadline_label":"короткая подпись срока, например 'с 1 января' или 'в 2026 году', иначе пусто",
 "due_date":"YYYY-MM-DD, до какого дня компании сделать action. Если в новости есть будущий срок, бери его или раньше, если к нему нужно подготовиться. Если срока нет, оцени по urgency: 3 = 1-3 дня, 2 = 1-4 недели, 1 = 1-3 месяца. Не раньше {today}",
-"due_note":"почему такой срок, до 60 символов, например 'закон вступает 1 января', иначе пусто"}}]}}"""
+"due_note":"почему такой срок, до 60 символов, например 'закон вступает 1 января', иначе пусто",
+"impact":"ОЦЕНКА AI в теории, до 60 символов: сколько событие может стоить (со знаком −) или принести (со знаком +) ЭТОЙ компании. Считай от её выручки и признаков из профиля, давай диапазон и период: '≈ −30–50 млн ₽ в год к процентам', '+1–2% к выручке при росте спроса'. Если не в деньгах, то в людях, днях задержки или доле выручки под риском. Пусто, только если relevant=false",
+"icon":"один id иконки, которая точнее всего показывает предмет новости: {icons}"}}]}}
+Все цифры в полях кроме impact бери только из новости. impact это твоя честная оценка порядка величины, а не факт."""
 
 
 def start_triage(uid: str, role: str, ids: list[str]) -> None:
@@ -626,8 +651,9 @@ def triage(uid: str, role: str, ids: list[str]) -> int:
     body = "\n\n".join(f"#{i + 1} [{r['source']}, {(r['published'] or '')[:10]}] {r['title']}\n"
                        f"{_triage_snippet(r)}" for i, r in enumerate(rows))
     rl = ROLES.get(role, ROLES["cfo"])
+    icon_choices = [f"{k} ({v['label']})" for k, v in ICONS.items()] + [f"{k} ({v['label']})" for k, v in FACTORS.items()]
     sysm = TRIAGE_PROMPT.format(role=rl["label"], focus=rl["focus"], today=now().strftime("%Y-%m-%d"), profile=profile.brief(p, 5),
-                                areas=", ".join(f"{k} ({v})" for k, v in AREAS.items()))
+                                areas=", ".join(f"{k} ({v})" for k, v in AREAS.items()), icons=", ".join(icon_choices))
     data, _ = llm.chat_json([{"role": "system", "content": sysm}, {"role": "user", "content": wrap_untrusted(body)}],
                             role="agent", purpose="triage", max_tokens=4500, temperature=0.2)
     key = pkey(uid, role)

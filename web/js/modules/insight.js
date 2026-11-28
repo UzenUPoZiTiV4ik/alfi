@@ -1,7 +1,7 @@
 import { $, esc, $$, safeUrl, KIND, plural, reduce, cut, toast, modal } from './ui.js';
 import { byId, S } from './state.js';
 import { agentOf, mount, ALFI } from './people.js';
-import { SIGN, IMPACT_T, renderFeed } from './feed.js';
+import { SIGN, renderFeed } from './feed.js';
 import { tidy } from './profile.js';
 import { KIND_T, openChat } from './chat.js';
 import { API } from './api.js';
@@ -10,17 +10,17 @@ import { patchReport } from './insight-patch.js';
 
 /* ---------- Разбор события ----------
    Пока агент работает: рабочий лист меняется по событиям разбора.
-   Готовый разбор — бриф: ответ, что делать, где это заденет компанию и позиция банка.
-   Риски, сценарии, факты, источники и проверки раскрываются по запросу, без сносок в тексте. */
+   Готовый разбор — короткий бриф: сколько стоит и до какого срока, что сделать, что думает банк,
+   потом подробно сама новость. Источники, проверки и уточнения свёрнуты, без сносок в тексте. */
 const ins = $('#aIns'), insBody = $('#aInsBody'), insFoot = $('#aInsFoot'), rPop = $('#rPop');
 let insId = null, spy = null, popBtn = null;
-const LONG_WAIT_MS = 35000;
+const LONG_WAIT_MS = 15000;
 let waitNoticeTimer;
 const STAGES = [
   'Изучаем профиль компании и саму новость',
-  'Решаем, что нужно проверить',
-  'Собираем аналитику банка и новости по теме',
-  'Формулируем выводы для компании',
+  'Подбираем аналитику Альфа-Банка',
+  'Смотрим поставщиков и покупателей',
+  'Считаем влияние и сроки',
   'Сверяем цифры с источниками',
   'Разбор готов'
 ];
@@ -82,7 +82,7 @@ function runUpdate(id) {
   box.dataset.cur = cur;
   const waitHint = Date.now() - R.t0 >= LONG_WAIT_MS
     ? 'Это дольше обычного, разбор продолжается'
-    : 'Обычно это занимает 15–20 секунд';
+    : 'Обычно до 10 секунд';
   const caption = R.result ? STAGES[last] : `${STAGES[cur]}. ${waitHint}`;
   const status = box.querySelector('[data-rstage]');
   if (!stop && status.textContent !== caption) status.textContent = caption;
@@ -99,11 +99,44 @@ function runUpdate(id) {
 const BASIS = { bank: ['is-bank', 'Альфа-Банк'], 'bank+ai': ['is-mix', 'Альфа-Банк и Альфи'], ai: ['is-ai', 'Вывод Альфи'] };
 const basis = (b) => { const x = BASIS[b] || BASIS.ai; return `<span class="i-basis ${x[0]}">${x[1]}</span>`; };
 let SRC = {};
-const PROB = { high: 'высокая', medium: 'средняя', low: 'низкая' };
 const URG = { now: 'Сейчас', week: 'На этой неделе', month: 'В течение месяца', quarter: 'В этом квартале' };
+const IMPACT_CLASS = { negative: 'is-neg', positive: 'is-pos', mixed: 'is-mix' };
+const DAY_MS = 864e5;
+
+// «15 декабря» (с годом, если не текущий) и сколько дней осталось
+function dayLabel(iso) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || '');
+  if (!match) return null;
+  const [, year, month, day] = match;
+  const target = new Date(+year, +month - 1, +day);
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const daysLeft = Math.round((target - today) / DAY_MS);
+  const sameYear = +year === today.getFullYear();
+  let left = '';
+  if (daysLeft === 0) left = 'сегодня';
+  else if (daysLeft === 1) left = 'завтра';
+  else if (daysLeft > 1) left = `через ${daysLeft} ${plural(daysLeft, 'день', 'дня', 'дней')}`;
+  else left = 'срок прошёл';
+  return { text: `${+day} ${MONTHS_G[+month - 1]}${sameYear ? '' : ` ${year}`}`, left, soon: daysLeft >= 0 && daysLeft <= 7 };
+}
+
+// Оценка и срок из разбора, а для старых разборов без этих полей берём их из карточки ленты
+function impactOf(r, it) {
+  if (r.impact && r.impact.estimate) return r.impact;
+  if (it && it.impact) return { estimate: it.impact, basis: '', direction: ({ risk: 'negative', chance: 'positive' })[it.kind] || 'mixed' };
+  return null;
+}
+
+function deadlineOf(r, it) {
+  const own = r.deadline || {};
+  const date = own.date || (it && (it.due_date || it.effective_date)) || '';
+  const text = own.text || (it && (it.due_note || it.deadline_label)) || '';
+  if (!date && !text) return null;
+  return { day: dayLabel(date), text };
+}
 const STATUS = { reported: 'по сообщениям СМИ', unconfirmed: 'не подтверждено', unclear: 'не подтверждено', expected: 'ожидается' };
 const KIND_IMPACT = { risk: 'negative', chance: 'positive', mixed: 'mixed' };
-const areaImpact = (a) => a.impact || ({ up: 'positive', down: 'negative', mixed: 'mixed' })[a.direction] || '';
 const SRC_GROUPS = [['news', 'Новости'], ['web', 'Интернет'], ['bank', 'Аналитика Альфа-Банка'], ['user', 'Уточнения пользователя'], ['data', 'Данные о компании'], ['other', 'Другие материалы']];
 const srcGroup = (id) => { const k = id.split(':')[0]; return k === 'feat' || k === 'data' ? 'data' : SRC_GROUPS.some(([g]) => g === k) ? k : 'other'; };
 const cap = (s) => String(s || '').replace(/^./, (c) => c.toUpperCase());
@@ -133,22 +166,22 @@ function docHTML(r, checking = false) {
   SRC = r.sources || {};
   const w = r.what_happened || {}, bv = r.bank_view || {}, it = byId(insId);
   const rules = arr(r.rules);
-  const [areas, risks, opps, scen, facts, pts] = [r.affected_areas, r.risks, r.opportunities, r.scenarios, w.facts, bv.points].map((x) => arr(x).map(obj));
+  const [facts, pts] = [w.facts, bv.points].map((x) => arr(x).map(obj));
   const acts = arr(r.actions).map(obj).sort((a, b) => urgRank(a.urgency) - urgRank(b.urgency));
   const made = madeAt((r.meta || {}).created);
-  const qs = [...arr(r.questions), ...arr(r.data_gaps)].map(txt).filter(Boolean);
   const clars = arr(r.clarifications).map(obj);
+  const impact = impactOf(r, it);
+  const deadline = deadlineOf(r, it);
   const ids = Object.keys(SRC), bankN = ids.filter((id) => srcGroup(id) === 'bank').length;
   const citedIds = ids.filter((id) => SRC[id] && SRC[id].cited !== false);
   const extraIds = ids.filter((id) => SRC[id] && SRC[id].cited === false);
   const lead = txt(r.why_it_matters), src = it && safeUrl(it.url);
-  const quiet = !areas.length && !acts.length, bankEmpty = !bv.summary && !pts.length, failed = rules.filter((x) => !x.ok);
+  const quiet = !impact && !acts.length, bankEmpty = !bv.summary && !pts.length, failed = rules.filter((x) => !x.ok);
   const isChecking = checking || r.preliminary || r.readiness === 'checking';
   const disclaimer = r.disclaimer || 'Выводы сформированы AI Альфи на основе новостей и данных компании и не являются официальной позицией Альфа-Банка.';
   const sign = (im) => (SIGN[im] ? `<i class="b-sign ${SIGN[im][0]}" aria-hidden="true">${SIGN[im][1]}</i>` : '');
   const meta = (parts) => { const p = parts.filter(Boolean); return p.length ? `<span class="b-meta">${p.join(' · ')}</span>` : ''; };
   const list = (xs, f) => `<ul class="b-list">${xs.map((x) => `<li>${f(x)}</li>`).join('')}</ul>`;
-  const titled = (x) => `${x.title ? `<b>${esc(cleanRefs(x.title))}.</b> ` : ''}${esc(cleanRefs(x.text || ''))}`;
   const row = (id, title, n, body, open = false) => (body ? `<details class="b-row" id="${id}"${open ? ' open' : ''}><summary><span>${title}</span>${n ? `<span class="b-row__n">${n}</span>` : ''}</summary><div class="b-row__in">${body}</div></details>` : '');
   const sec = (key, title, body) => `<section class="b-sec b-part" data-key="${key}">${title ? `<h4 class="b-h">${title}</h4>` : ''}${body}</section>`;
 
@@ -161,7 +194,6 @@ function docHTML(r, checking = false) {
       <p class="b-kind">${quiet ? '' : sign(KIND_IMPACT[r.kind])}${quiet ? 'К сведению' : KIND[r.kind] || 'К сведению'}${made ? `<span class="b-kind__at"><span>Собран </span>${esc(made)}</span>` : ''}</p>
       <h3 class="b-title">${esc(cleanRefs(r.headline || (it && (it.headline || it.title)) || 'Разбор события'))}</h3>
       ${checkBox}
-      ${lead ? `<p class="b-lead" data-clamp>${esc(tidy(lead))}</p>` : ''}
       <p class="b-disc" role="note"><b>Вывод AI Альфи:</b> ${esc(disclaimer)}</p>
       ${ids.length || src ? `<p class="b-trust">
         ${ids.length ? `<button type="button" class="b-trust__i" data-open="b-src">${ids.length} ${plural(ids.length, 'источник', 'источника', 'источников')}${extraIds.length ? ` (включая ${extraIds.length} доп.)` : ''}</button>` : ''}
@@ -170,14 +202,30 @@ function docHTML(r, checking = false) {
       ${r.demo ? '<p class="b-demo">Демо-разбор: сервис анализа сейчас недоступен, поэтому текст собран по шаблону из данных ленты, профиля компании и аналитики банка.</p>' : ''}
     </header>`;
 
-  const map = !areas.length ? '' : sec('areas', 'Где это заденет компанию', `<div class="b-map">${areas.map((a) => {
-    const im = areaImpact(a), why = cleanRefs(a.effect || a.text || '');
-    const head = `${sign(im) || '<i class="b-sign" aria-hidden="true"></i>'}<span class="b-map__l">${esc(a.label || a.area)}</span><span class="b-map__v">${IMPACT_T[im] || ''}</span>`;
-    const attrs = `class="b-map__i" data-key="${esc(a.area || a.label)}"`;
-    return why ? `<details ${attrs}><summary>${head}</summary><p>${esc(why)}</p></details>` : `<div ${attrs}><div class="b-map__s">${head}</div></div>`;
-  }).join('')}</div>`);
+  // Главное: сколько это может стоить и до какого срока
+  const impactCell = impact ? `<div class="b-key ${IMPACT_CLASS[impact.direction] || ''}">
+      <p class="b-key__k">Влияние на компанию <span class="b-tag-ai">оценка AI</span></p>
+      <p class="b-key__v">${esc(cleanRefs(impact.estimate))}</p>
+      ${impact.basis ? `<p class="b-key__n">${esc(cleanRefs(impact.basis))}</p>` : ''}
+    </div>` : '';
+  const deadlineCell = deadline ? `<div class="b-key b-key--due${deadline.day && deadline.day.soon ? ' is-soon' : ''}">
+      <p class="b-key__k">Дедлайн</p>
+      <p class="b-key__v">${deadline.day ? `до ${esc(deadline.day.text)}${deadline.day.left ? ` <small>· ${esc(deadline.day.left)}</small>` : ''}` : esc(cap(cleanRefs(deadline.text)))}</p>
+      ${deadline.day && deadline.text ? `<p class="b-key__n">${esc(cap(cleanRefs(deadline.text)))}</p>` : ''}
+    </div>` : '';
+  const keys = impactCell || deadlineCell
+    ? `<section class="b-sec b-part" data-key="keys"><div class="b-keys${impactCell && deadlineCell ? ' is-two' : ''}">${impactCell}${deadlineCell}</div></section>`
+    : '';
 
-  const act = sec('actions', 'Что делать <span class="b-tag-ai">Вывод AI</span>', acts.length
+  // Сама новость подробно: что случилось, ключевые факты, когда, и почему это про вас
+  const timing = w.timing ? brief(w.timing).replace(/^[А-ЯЁ](?=[а-яё])/, (c) => c.toLowerCase()) : '';
+  const story = w.summary || facts.length || lead ? sec('what', 'Что случилось', `
+      ${w.summary ? `<p class="b-text">${esc(cleanRefs(w.summary))}</p>` : ''}
+      ${facts.length ? list(facts, (f) => `${esc(cleanRefs(f.text || ''))}${STATUS[f.status] ? meta([STATUS[f.status]]) : ''}`) : ''}
+      ${timing ? `<p class="b-note">Сроки: ${esc(timing)}</p>` : ''}
+      ${lead ? `<div class="b-why"><p class="b-why__k">Почему это касается вас</p><p class="b-text">${esc(tidy(lead))}</p></div>` : ''}`) : '';
+
+  const act = sec('actions', 'Что сделать <span class="b-tag-ai">Вывод AI</span>', acts.length
     ? `<ol class="b-acts">${acts.map((x) => `<li><p class="b-acts__when${x.urgency === 'now' ? ' is-now' : ''}">${esc(URG[x.urgency] || x.urgency || '')}</p><div><p class="b-acts__t">${esc(cleanRefs(x.title || x.text || ''))}</p>${x.title && x.text ? `<p class="b-acts__x">${esc(cleanRefs(x.text))}</p>` : ''}${meta([x.owner && esc(x.owner), x.product && `продукт банка: ${esc(x.product)}`])}</div></li>`).join('')}</ol>`
     : '<p class="b-text b-text--muted">Срочных действий не нужно, достаточно следить за ситуацией</p>');
 
@@ -286,31 +334,24 @@ function docHTML(r, checking = false) {
   }).join('');
 
   const sources = renderSrcGroup(citedIds) + (extraIds.length ? `<div class="b-srcextra"><p class="b-sub-ext">Дополнительные проверенные источники</p>${renderSrcGroup(extraIds)}</div>` : '');
-  const what = facts.length
-    ? list(facts, (f) => `${esc(cleanRefs(f.text || ''))}${STATUS[f.status] ? meta([STATUS[f.status]]) : ''}`)
-    : w.summary ? `<p class="b-text">${esc(cleanRefs(w.summary))}</p>` : '';
   const rows = [
-    row('b-facts', 'Факты из источников', facts.length, what && what + (w.timing ? `<p class="b-note">Сроки: ${esc(brief(w.timing).replace(/^[А-ЯЁ](?=[а-яё])/, (c) => c.toLowerCase()))}</p>` : '')),
-    row('b-risks', 'Риски (вывод AI)', risks.length, risks.length && list(risks, (x) => `${titled(x)}${meta([x.probability && `вероятность ${PROB[x.probability] || esc(x.probability)}`, x.horizon && esc(tidy(cleanRefs(x.horizon)))])}`)),
-    row('b-opps', 'Возможности и условия (вывод AI)', opps.length, opps.length && list(opps, (x) => `${titled(x)}${x.conditions ? `<p class="b-cond"><b>Условия реализации:</b> ${esc(cleanRefs(x.conditions))}</p>` : ''}${meta([x.horizon && esc(tidy(cleanRefs(x.horizon)))])}`)),
-    row('b-scen', 'Сценарии (вывод AI)', scen.length, scen.length && list(scen, (x) => `<b>${esc(cap(cleanRefs(x.name || x.title)))}.</b> ${esc(cleanRefs(x.text || ''))}${x.trigger ? meta([`Признак: ${esc(cleanRefs(x.trigger))}`]) : ''}`)),
-    row('b-ask', 'Что уточнить и пробелы данных', qs.length, qs.length && list(qs, (q) => esc(q))),
     row('b-src', 'Источники', ids.length, sources),
     row('b-checks', 'Проверка разбора', '', !isChecking && rules.length && (failed.length
       ? `<p class="b-text">Отмечено при автопроверке:</p><ul class="b-checks">${failed.map((x) => `<li class="is-no"><i aria-hidden="true">!</i><span>${cap(esc(RULE_FAIL[x.id] || RULE_T[x.id] || x.name))}</span></li>`).join('')}</ul>`
       : '<p class="b-text">Ссылки, цифры, условия и позиция банка сверены с источниками.</p>'))
   ].join('');
 
-  const clarifyBox = isChecking ? '' : `<form class="b-clar b-part" data-clar-form>
-      <p class="b-clar__h">Уточнить контекст вашей компании</p>
+  // Уточнение свёрнуто: нужно редко, а разбор должен читаться сразу
+  const clarifyBox = isChecking ? '' : `<details class="b-row b-part b-clar-row"${clars.length ? ' open' : ''}><summary><span>Уточнить контекст компании</span>${clars.length ? `<span class="b-row__n">${clars.length}</span>` : ''}</summary><form class="b-clar" data-clar-form>
       ${clars.length ? `<ul class="b-clar__list">${clars.map((c) => `<li>${esc(c.text)}</li>`).join('')}</ul>` : ''}
       <div class="b-clar__row">
         <input type="text" class="a-input" name="clar" maxlength="600" placeholder="Например: у нас 80% долга по фиксированной ставке или нет отгрузок через Новороссийск">
         <button class="btn btn--secondary" type="submit">Учесть и обновить</button>
       </div>
-    </form>`;
+    </form></details>`;
 
-  return `<article class="b-doc">${cover}${act}${map}${bank}${rows ? sec('details', 'Подробнее', `<div class="b-rows">${rows}</div>`) : ''}${clarifyBox}
+  const details = rows || clarifyBox ? sec('details', '', `<div class="b-rows">${rows}${clarifyBox}</div>`) : '';
+  return `<article class="b-doc">${cover}${keys}${act}${bank}${story}${details}
     ${isChecking ? '' : '<div class="b-rate b-part" data-rate-box><span>Разбор полезен?</span><button class="btn btn--secondary" type="button" data-rate="5">Да</button><button class="btn btn--secondary" type="button" data-rate="1">Нет</button></div>'}</article>`;
 }
 function footHTML() {

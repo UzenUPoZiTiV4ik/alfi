@@ -10,8 +10,8 @@ import { renderTeam, renderScheduleControl } from './team.js';
 import { renderHero } from './summary.js';
 
 /* ---------- Карточка ленты ----------
-   Наверху событие и первоисточник. Ниже «Почему это вам»: признаки компании, из-за которых новость попала в ленту,
-   сферы бизнеса, которые она затрагивает, и ближайший тезис аналитики Альфа-Банка со ссылкой на страницу PDF. */
+   Наверху событие и первоисточник. Ниже то, что читается за пару секунд: сколько это может стоить компании
+   (оценка AI) и до какого срока, затем что сделать сейчас и что думает Альфа-Банк (ссылка на страницу PDF). */
 const IMPACT = { negative: 'is-neg', positive: 'is-pos', mixed: 'is-mix' };
 const IMPACT_T = { negative: 'во вред', positive: 'на пользу', mixed: 'и плюс, и минус' };
 // Знак влияния: линия тренда вверх или вниз, «±» когда событие и помогает, и мешает
@@ -21,6 +21,58 @@ const SIGN = {
   positive: ['is-pos', TREND('M4 17l6-6 3.5 3.5L20 8M20 13.5V8h-5.5'), 'на пользу'],
   mixed: ['is-mix', TREND('M12 4.5v8M8 8.5h8M8 18.5h8'), 'и плюс, и минус']
 };
+// Цвет оценки влияния: сначала по знаку в самой оценке («−30 млн», «+2%»), иначе по типу события
+const KIND_SIGN = { risk: 'is-neg', chance: 'is-pos', mixed: 'is-mix' };
+function impactClass(text, kind) {
+  // дефис внутри диапазона («30-50») не минус, поэтому смотрим только на начало и на настоящий знак «−»
+  const startsNegative = /^\s*(≈\s*)?[−-]/.test(text);
+  const startsPositive = /^\s*(≈\s*)?\+/.test(text);
+  const hasTrueMinus = /−\s*\d/.test(text);
+  if (startsNegative || (hasTrueMinus && !startsPositive)) return 'is-neg';
+  if (startsPositive) return 'is-pos';
+  return KIND_SIGN[kind] || '';
+}
+
+/* Срок на карточке: «до 15 декабря» и сколько осталось. Откуда срок, честно подписываем:
+   из новости, оценка AI или просто ориентир по срочности */
+const MONTHS_GEN = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
+const DUE_SOURCE = { news: 'из новости', ai: 'оценка AI', rule: 'ориентир' };
+const SOON_DAYS = 7;
+
+function dueDate(iso) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || '');
+  if (!match) return '';
+  const [, year, month, day] = match;
+  const sameYear = +year === new Date().getFullYear();
+  return `${+day} ${MONTHS_GEN[+month - 1]}${sameYear ? '' : ` ${year}`}`;
+}
+
+function dueLeft(days) {
+  if (days == null || days < 0) return '';
+  if (days === 0) return 'сегодня';
+  if (days === 1) return 'завтра';
+  return `через ${days} ${plural(days, 'день', 'дня', 'дней')}`;
+}
+
+function keysHTML(it) {
+  const impact = String(it.impact || '').trim();
+  const due = dueDate(it.due_date || it.effective_date);
+  if (!impact && !due) return '';
+  const left = dueLeft(it.due_days);
+  const soon = it.due_days != null && it.due_days <= SOON_DAYS;
+  const note = String(it.due_note || it.deadline_label || '').trim();
+  const impactCell = impact ? `<div class="f-key ${impactClass(impact, it.kind)}">
+      <p class="f-key__k">Влияние на компанию <span>оценка AI</span></p>
+      <p class="f-key__v">${esc(impact)}</p>
+    </div>` : '';
+  const dueCell = due ? `<div class="f-key f-key--due${soon ? ' is-soon' : ''}">
+      <p class="f-key__k">Дедлайн <span>${DUE_SOURCE[it.due_source] || ''}</span></p>
+      <p class="f-key__v">до ${esc(due)}${left ? ` <small>· ${left}</small>` : ''}</p>
+      ${note ? `<p class="f-key__n">${esc(note)}</p>` : ''}
+    </div>` : '';
+  return `<div class="f-keys${impactCell && dueCell ? ' is-two' : ''}">${impactCell}${dueCell}</div>`;
+}
+
 // Одинаковую цитату банка у соседних карточек показываем один раз
 const bankKey = (it) => { const b = (it && it.bank_refs || [])[0]; return b ? b.doc_title + '|' + b.page + '|' + b.text : ''; };
 function card(it, noBank) {
@@ -29,17 +81,17 @@ function card(it, noBank) {
   }
   const k = kindOf(it), src = safeUrl(it.url), mate = agentOf(it.helper);
   const bank = noBank ? null : (it.bank_refs || [])[0], bankUrl = bank && safeUrl(bank.url);
-  const areas = (it.areas || []).filter((a) => a.label).slice(0, 3);
   const step = it.action && !/^(Разобрать|Не требуется)/i.test(it.action) ? it.action : '';
-  const sign = (a) => SIGN[a.impact] || ['', TREND('M7 12h10'), 'влияние'];
+  const keys = keysHTML(it);
+  // Если оценки ещё нет (новость только пришла), показываем короткий лид, чтобы карточка не была пустой
+  const showLead = !it.impact && !step && it.lead;
   return `
     <article class="a-card f-card is-${k}${it.user ? ' is-user' : ''}" data-id="${esc(it.id)}">
       <header class="f-head">
-        <span class="f-ic is-${k}" title="${esc(it.main_factor_label || '')}">${icon(it)}</span>
+        <span class="f-ic is-${k}" title="${esc(it.icon_label || it.main_factor_label || '')}">${icon(it)}</span>
         <p class="f-meta">
           ${it.urgency >= 3 ? `<span class="f-badge is-urgent">Срочно${S.tab === k ? '' : ` · ${KIND[k]}`}</span>` : S.tab === k ? '' : `<span class="f-badge is-${k}">${KIND[k]}</span>`}
           <span class="f-meta__s">${src ? `<a href="${esc(src)}" target="_blank" rel="noopener noreferrer">${esc(it.source)}</a>` : esc(it.source)}${it.n_sources > 1 ? ` <span class="f-meta__n" title="Ещё ${it.n_sources - 1} ${plural(it.n_sources - 1, 'источник', 'источника', 'источников')}">+${it.n_sources - 1}</span>` : ''}</span>
-          <button class="f-lnk" type="button" data-useful="${esc(it.id)}" aria-pressed="${S.useful.has(it.id)}">${S.useful.has(it.id) ? '✓ Полезно' : 'Полезно'}</button>
           <time class="f-date" datetime="${esc(it.published || '')}">${esc(ago(it.published))}</time>${it.user ? '<span class="c-mine">ваша новость</span>' : ''}
         </p>
         ${isRead(it) ? `<button class="f-read is-back" data-unread="${esc(it.id)}" aria-label="Вернуть в ленту" title="Вернуть в ленту"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7 4.5 11.5 9 16M5 11.5h9.5a5 5 0 0 1 0 10H12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="f-read__t">Вернуть</span></button>`
@@ -47,11 +99,10 @@ function card(it, noBank) {
         <h3 class="a-card__title f-title">${esc(it.headline || it.title)}</h3>
       </header>
       <div class="f-body">
-        ${areas.length && !areas.some((a) => String(a.effect || '').trim()) ? `<ul class="f-tags" aria-label="Что задевает">${areas.map((a) => `<li class="${sign(a)[0]}" title="${sign(a)[2]}">${esc(a.label)}</li>`).join('')}</ul>`
-          : areas.length ? `<ul class="f-imp" aria-label="Что меняется для компании">${areas.map((a) => { const g = sign(a); const e = String(a.effect || '').trim(), e2 = /^[А-ЯЁA-Z][а-яёa-z]/.test(e) ? e[0].toLowerCase() + e.slice(1) : e; return `<li class="${g[0]}"><span class="f-imp__s" role="img" aria-label="${g[2]}" title="${g[2]}">${g[1]}</span><p><b>${esc(a.label)}</b>${e2 ? `: ${esc(e2)}` : ''}</p></li>`; }).join('')}</ul>`
-          : it.lead ? `<p class="f-lead">${esc(cut(it.lead, 220))}</p>` : ''}
+        ${showLead ? `<p class="f-lead">${esc(cut(it.lead, 220))}</p>` : ''}
+        ${keys}
         ${step || bankUrl ? `<div class="f-panel${step && bankUrl ? ' is-two' : ''}">
-          ${step ? `<div class="f-panel__c"><p class="f-panel__k">Что сделать <span>вывод AI</span></p><p class="f-panel__t">${esc(step)}</p></div>` : ''}
+          ${step ? `<div class="f-panel__c"><p class="f-panel__k">Что сделать сейчас <span>вывод AI</span></p><p class="f-panel__t">${esc(step)}</p></div>` : ''}
           ${bankUrl ? `<a class="f-panel__c f-panel__bank" href="${esc(bankUrl)}" target="_blank" rel="noopener noreferrer" title="${esc(bank.doc_title)}">
             <p class="f-panel__k"><svg class="ic" aria-hidden="true"><use href="#i-bank"/></svg>Мнение Альфа-Банка <span>стр.&nbsp;${esc(bank.page)}</span></p>
             <p class="f-panel__q">${esc(bank.text)}</p></a>` : ''}
@@ -60,11 +111,10 @@ function card(it, noBank) {
       <footer class="a-card__acts f-acts">
         <button class="btn ${it.has_insight || it.urgency >= 3 ? 'btn--dark' : 'btn--secondary'}" data-ins="${esc(it.id)}">${it.has_insight ? 'Открыть разбор' : 'Подготовить разбор'}</button>
         <button class="f-ask" data-askabout="${esc(it.id)}" data-askhelper="${esc(mate.id)}" aria-label="Задать вопрос ${mate.all ? 'Альфи' : `помощнику «${esc(mate.name)}»`} об этой новости" title="${esc(mate.all ? 'Альфи: все темы' : `Помощник «${mate.name}»: ${mate.task || mate.watch}`)}"><span class="f-ask__ava" data-ava="${esc(mate.id)}"></span><span class="f-ask__t">Задать вопрос</span><span class="f-ask__s" aria-hidden="true">Спросить</span></button>
-        ${it.user || isRead(it) ? '' : `<button class="f-nope" type="button" data-nope="${esc(it.id)}" aria-label="Скрыть: не касается компании" title="Скрыть и показывать похожие реже">Не про нас</button>`}
       </footer>
     </article>`;
 }
-const sigOf = (it) => [S.gone.has(it.id), isRead(it), S.useful.has(it.id), it.has_insight, it.insight_readiness || '', it.urgency, (it.areas || []).map((a) => a.id + a.impact).join(), it.relevance, it.helper, it.action, it.kind].join('|');
+const sigOf = (it) => [S.gone.has(it.id), isRead(it), it.has_insight, it.insight_readiness || '', it.urgency, it.impact, it.icon, it.due_date, it.relevance, it.helper, it.action, it.kind].join('|');
 
 // Лента не перерисовывается целиком: карточки переиспользуются, новые проявляются, остальные съезжают (FLIP)
 function renderFeed(quiet) {

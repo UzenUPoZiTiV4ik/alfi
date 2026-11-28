@@ -80,6 +80,9 @@ LLM_REASONING_EFFORT = env("LLM_REASONING_EFFORT", "").strip().lower()
 LLM_TIMEOUT = float(env("LLM_TIMEOUT", "90"))
 # Демо-разбор по шаблону: "1" — всегда, "auto" — когда шлюз LLM недоступен, "0" — никогда
 INSIGHT_DEMO = env("INSIGHT_DEMO", "auto").lower()
+# Режим разбора: "fast" — один компактный вызов модели и проверка правилами (около 10 секунд),
+# "deep" — план, доп. поиск, независимый критик и доработка (30-50 секунд)
+INSIGHT_MODE = env("INSIGHT_MODE", "fast").strip().lower()
 
 
 def reasoning_enabled(purpose: str, override: bool | None = None) -> bool:

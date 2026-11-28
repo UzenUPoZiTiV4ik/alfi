@@ -524,9 +524,6 @@
 .f-card .a-card__acts { margin-top: 12px; gap: 6px; flex-wrap: nowrap; }
 .f-card .a-card__acts .btn { flex: none; }
 
-.f-lnk { display: inline-flex; align-items: center; gap: 5px; height: 30px; padding: 0 8px; border-radius: 8px; font-size: 13px; font-weight: 600; color: var(--muted); }
-.f-lnk:hover { background: var(--fill); color: var(--ink); }
-.f-lnk:disabled { opacity: .5; }
 @media (max-width: 600px) {
 
   .f-card .a-card__acts { flex-wrap: wrap; }
@@ -578,8 +575,6 @@
   background: transparent; font-size: 14px; font-weight: 600; color: var(--ink); transition: background var(--t-fast);
 }
 .f-ask:hover { background: var(--fill); }
-.f-nope { margin-left: auto; height: 40px; padding: 0 10px; border-radius: 12px; font-size: 13px; font-weight: 600; color: var(--muted); transition: background var(--t-fast), color var(--t-fast); }
-.f-nope:hover { background: var(--fill); color: var(--ink); }
 .f-ask__ava { width: 26px; height: 26px; flex: 0 0 26px; }
 
 /* Окно «Как работает» одной высоты на всех шагах: сцена не растёт, пока печатается текст */
@@ -597,7 +592,7 @@
 
 /* ======================================================================
    Карточка ленты
-   Иерархия: тип и источник → заголовок → что меняется для вас → что сделать и позиция банка → действия.
+   Иерархия: тип и источник → заголовок → влияние в деньгах и дедлайн → что сделать и позиция банка → действия.
    Один левый край у всего, цвет только в бейдже типа и в знаках влияния.
    ====================================================================== */
 .f-card { padding: 22px 24px 20px; border-radius: var(--r-card); }
@@ -627,26 +622,19 @@
 .f-body { display: grid; gap: 14px; margin-top: 14px; }
 .f-lead { font-size: 14.5px; line-height: 1.5; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 
-/* что меняется: сфера и эффект, знак влияния */
-.f-imp { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
-.f-imp li { display: grid; grid-template-columns: 24px minmax(0, 1fr); column-gap: 10px; align-items: start; }
-.f-imp li p { font-size: 14.5px; line-height: 1.5; color: var(--text); }
-.f-imp b { font-weight: 600; color: var(--ink); }
-.f-imp__s { width: 24px; height: 24px; margin-top: -1px; border-radius: 50%; display: inline-grid; place-items: center; background: var(--fill); color: var(--muted); }
-.f-imp__s svg { width: 14px; height: 14px; }
-.f-imp .is-neg .f-imp__s { color: var(--red); }
-.f-imp .is-pos .f-imp__s { color: var(--green-tag); }
-.f-imp .is-mix .f-imp__s { color: var(--amber-ink); }
-
-/* сферы без пояснений: одна строка меток вместо столбика */
-.f-tags { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 6px; }
-.f-tags li { display: inline-flex; align-items: center; gap: 7px; height: 28px; padding: 0 11px 0 9px; border-radius: 14px; background: var(--bg); font-size: 13px; font-weight: 600; color: var(--ink); }
-.f-tags li::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--muted-2); }
-.f-tags li:not(.is-neg):not(.is-pos):not(.is-mix) { padding: 0 11px; }
-.f-tags li:not(.is-neg):not(.is-pos):not(.is-mix)::before { display: none; }
-.f-tags .is-neg::before { background: var(--red); }
-.f-tags .is-pos::before { background: var(--green-tag); }
-.f-tags .is-mix::before { background: var(--amber-dot); }
+/* влияние в деньгах и дедлайн: две цифры, которые видно сразу */
+.f-keys { display: grid; gap: 8px; }
+.f-keys.is-two { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); }
+.f-key { display: grid; align-content: start; gap: 3px; min-width: 0; padding: 11px 14px 12px; border-radius: 14px; background: var(--bg); }
+.f-key__k { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.f-key__k span { margin-left: auto; font-weight: 500; color: var(--muted-2); white-space: nowrap; }
+.f-key__v { font-size: 16px; line-height: 1.3; font-weight: 700; letter-spacing: -.01em; color: var(--ink); }
+.f-key__v small { font-size: 13px; font-weight: 600; color: var(--muted); }
+.f-key__n { font-size: 12.5px; line-height: 1.35; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
+.f-key.is-neg .f-key__v { color: var(--red); }
+.f-key.is-pos .f-key__v { color: var(--green-tag); }
+.f-key.is-mix .f-key__v { color: var(--amber-ink); }
+.f-key--due.is-soon .f-key__v small { color: var(--red); }
 
 /* что сделать и позиция банка: одна спокойная панель */
 .f-panel { display: grid; border-radius: 16px; background: var(--bg); overflow: hidden; }
@@ -690,14 +678,14 @@
 @media (max-width: 760px) {
   .f-card { padding: 16px 16px 14px; border-radius: 22px; }
   .f-title.a-card__title { font-size: 17px; }
-  .f-imp li { row-gap: 1px; }
-  .f-imp li p { font-size: 14px; }
+  .f-key__v { font-size: 15px; }
   .f-panel.is-two { grid-template-columns: minmax(0, 1fr); }
   .f-panel.is-two .f-panel__c + .f-panel__c { box-shadow: inset 0 1px 0 var(--line); }
   .a-tabs { flex-wrap: wrap; row-gap: 6px; }
 }
 /* Узкий экран: тип, источник и дата в одну строку, «Прочитано» иконкой, обе кнопки в ряд */
 @media (max-width: 480px) {
+  .f-keys.is-two { grid-template-columns: minmax(0, 1fr); }
   .f-meta { flex-wrap: nowrap; }
   .f-meta__s { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .f-ask__v { display: none; }
@@ -1166,8 +1154,7 @@ a.b-trust__i .ic { width: 13px; height: 13px; color: var(--muted); }
 /* Тач: зоны нажатия не меньше 44 px */
 @media (max-width: 760px) {
   .f-read { width: 44px; height: 44px; margin: -6px -10px -6px 0; }
-  .f-acts .btn, .f-ask, .f-nope { height: 44px; }
-  .f-lnk { min-height: 44px; }
+  .f-acts .btn, .f-ask { height: 44px; }
   .a-tab { min-height: 44px; }
   /* Подсказки: одна строка с прокруткой, как на десктопе */
   .a-chat__sugg { flex-wrap: nowrap; padding-left: 16px; padding-right: 16px; scroll-padding-inline: 16px; scroll-snap-type: x proximity; }
@@ -1197,19 +1184,13 @@ a.b-trust__i .ic { width: 13px; height: 13px; color: var(--muted); }
 @keyframes f-pulse { 50% { opacity: .3; } }
 @media (prefers-reduced-motion: reduce) { .f-pulse { animation: none; } }
 
-/* Подвал карточки на узком экране: всё умещается в ширину, «Не про нас» иконкой */
+/* Подвал карточки на узком экране: всё умещается в ширину */
 @media (max-width: 480px) {
   .f-acts.a-card__acts { flex-wrap: nowrap; min-width: 0; gap: 4px; }
   .f-acts .btn { flex: 1 1 auto; min-width: 0; padding: 0 12px; }
   .f-ask { flex: none; padding: 0 10px 0 6px; }
   .f-ask__t { display: none; }
   .f-ask__s { display: inline; }
-  .f-acts .f-nope { flex: none; width: 44px; padding: 0; margin-left: auto; display: grid; place-items: center; font-size: 0; }
-  .f-nope::before {
-    content: ""; width: 20px; height: 20px; background: currentColor;
-    -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 12s3-6 8.5-6c1.6 0 3 .5 4.2 1.2M20.5 12s-3 6-8.5 6c-1.6 0-3-.5-4.2-1.2'/%3E%3Cpath d='M9.9 14.1a3 3 0 0 1 4.2-4.2M4.5 19.5l15-15'/%3E%3C/svg%3E") center / contain no-repeat;
-            mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 12s3-6 8.5-6c1.6 0 3 .5 4.2 1.2M20.5 12s-3 6-8.5 6c-1.6 0-3-.5-4.2-1.2'/%3E%3Cpath d='M9.9 14.1a3 3 0 0 1 4.2-4.2M4.5 19.5l15-15'/%3E%3C/svg%3E") center / contain no-repeat;
-  }
 }
 
 
@@ -1280,6 +1261,31 @@ a.b-trust__i .ic { width: 13px; height: 13px; color: var(--muted); }
 .c-disc { margin: 0; padding: 6px 18px 10px; font-size: 11.5px; line-height: 1.35; color: var(--muted); text-align: center; }
 .c-clar { margin-top: 10px; }
 @media (max-width: 640px) { .b-clar__row { flex-direction: column; align-items: stretch; } }
+/* Уточнение в свёрнутой строке «Подробнее» */
+.b-clar-row .b-clar { margin: 0 0 16px; }
+
+/* Разбор: влияние в деньгах и дедлайн крупными цифрами сразу под заголовком */
+.b-keys { display: grid; gap: 10px; }
+.b-keys.is-two { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); }
+.b-key { display: grid; align-content: start; gap: 6px; min-width: 0; padding: 16px 18px 17px; border-radius: 18px; background: var(--bg); }
+.b-key__k { display: flex; align-items: center; font-size: 13px; font-weight: 600; color: var(--muted); }
+.b-key__k .b-tag-ai { margin-left: auto; background: #fff; }
+.b-key__v { font-size: 22px; line-height: 1.25; font-weight: 700; letter-spacing: -.02em; color: var(--ink); text-wrap: balance; }
+.b-key__v small { font-size: 15px; font-weight: 600; letter-spacing: 0; color: var(--muted); }
+.b-key__n { font-size: 13.5px; line-height: 1.45; color: var(--text); }
+.b-key.is-neg .b-key__v { color: var(--red); }
+.b-key.is-pos .b-key__v { color: var(--green-tag); }
+.b-key.is-mix .b-key__v { color: var(--amber-ink); }
+.b-key--due.is-soon .b-key__v small { color: var(--red); }
+/* «Почему это касается вас» внутри «Что случилось» */
+.b-why { margin-top: 16px; padding: 14px 16px; border-radius: 16px; background: var(--ai-tint, var(--bg)); }
+.b-why__k { margin-bottom: 4px; font-size: 13px; font-weight: 700; color: var(--ink); }
+.b-why .b-text { font-size: 14.5px; line-height: 1.55; }
+.b-list + .b-note, .b-text + .b-note { margin-top: 12px; }
+@media (max-width: 640px) {
+  .b-keys.is-two { grid-template-columns: minmax(0, 1fr); }
+  .b-key__v { font-size: 19px; }
+}
 .a-msg__b .c-take .c-kick { color: var(--ink); }
 .a-msg__b ol { display: grid; gap: 4px; padding-left: 20px; }
 .a-msg__b ul + p, .a-msg__b ol + p, .a-msg__b p + ol { margin-top: 10px; }

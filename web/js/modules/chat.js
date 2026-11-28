@@ -348,7 +348,7 @@ $('#aChatForm').addEventListener('submit', (e) => { e.preventDefault(); const v 
 $('#aFab').addEventListener('click', () => openChat(agentOf(S.cat), null));
 new IntersectionObserver(([e]) => { $('#aFab').hidden = e.isIntersecting; }, { threshold: 0.15 }).observe(stageEl);
 /* Плавающий Альфи не ложится на кнопки карточек. Листают вниз: уезжает. Остановились или листают вверх: возвращается,
-   а если под ним оказалась кнопка («Прочитано», «Не про нас»), приподнимается над ней или прячется */
+   а если под ним оказалась кнопка («Прочитано», «Задать вопрос»), приподнимается над ней или прячется */
 const fabEl = $('#aFab');
 const fabFit = (() => {
   let lastY = scrollY, down = false, t = 0;

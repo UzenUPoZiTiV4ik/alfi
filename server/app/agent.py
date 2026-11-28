@@ -1,6 +1,7 @@
 """Аналитический агент: персональный разбор события и чат.
 
-Разбор (run_insight): context -> plan -> tools -> check -> synth -> verify -> critic -> repair -> final.
+Разбор (run_insight), быстрый режим (по умолчанию): context -> tools -> check -> synth -> verify -> final.
+Глубокий режим (INSIGHT_MODE=deep): context -> plan -> tools -> check -> synth -> verify -> critic -> repair -> final.
 Каждый шаг пишется в run_steps и сразу уходит в SSE. Агент написан без мультиагентных фреймворков:
 план и вызовы инструментов исполняет этот модуль, модели только предлагают план и пишут текст.
 """
@@ -20,7 +21,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
 
-from . import config, db, llm, news, nlp, profile, ranking, security, tools
+from . import config, dates, db, llm, news, nlp, profile, ranking, security, tools
 from .taxonomy import AREAS, FACTORS, ROLES, SECTORS
 
 STREAM_PING = 10.0
@@ -229,31 +230,30 @@ PLAN_PROMPT = """Ты планировщик аналитического аге
 Факторы: {factors}
 Ответ JSON: {{"goal":"до 80 символов","steps":[{{"tool":"...","args":{{}},"why":"до 40 символов"}}]}}"""
 
-SYNTH_PROMPT = """Ты AI-аналитик Альфи в интернет-банке Альфа-Бизнес. Готовишь персональный разбор события для руководителя ({role}, фокус: {focus}) компании {uid} ({company_title}). Сегодня {date}.
-Не пересказ новости, а что событие меняет именно для ЭТОЙ компании, через какие признаки, какие риски и возможности, что делать, как это оценивает Альфа-Банк.
+SYNTH_PROMPT = """Ты AI-аналитик Альфи в интернет-банке Альфа-Бизнес. Делаешь КОРОТКИЙ разбор события для руководителя ({role}, фокус: {focus}) компании {uid} ({company_title}). Сегодня {date}.
+Руководитель читает разбор за полминуты: что случилось, сколько это может стоить компании, до какого срока и что сделать, что думает Альфа-Банк.
 
-КРИТИЧЕСКИЕ ПРАВИЛА ТОЧНОСТИ (нарушение недопустимо):
-1. СТРОГОЕ РАЗДЕЛЕНИЕ КОМПАНИЙ: анализируй только компанию клиента {uid}. Не путай её с другими компаниями из новости (конкурентами, банкротами, эмитентами), с контрагентами или участниками группы.
-2. НЕТ ПЕРЕНОСА РЫНОЧНОГО РОСТА: общий рост рынка, отрасли или экспорта страны НЕ означает автоматический рост выручки, продаж или доли этой компании. Всегда разделяй факт о рынке и гипотезу для компании. Для КАЖДОЙ возможности в `opportunities` обязательно заполни поле `conditions` (конкретные условия реализации для компании: мощности, квоты, контракты, логистика, оборотный капитал, цена) и `scope` (`market|sector|company`).
-3. ВЫБОР ЛУЧШЕГО ИСТОЧНИКА И ТОЧНОСТЬ ДАТ: не искажай направление тренда и не сглаживай оговорки (если отчёт банка отмечает рост в июле, но прогнозирует замедление во 2П26/4К26, укажи оба факта с датами). Всегда называй субъект оценки/прогноза (ЦБ РФ, Альфа-Банк, СМИ) и дату/период. Не называй старый прогноз «подтвердившимся», если цифры или даты расходятся. Если источники расходятся между собой по датам, фактам или прогнозам — сам оцени, какой источник свежее и авторитетнее (официальное решение регулятора, первоисточник и свежий отчёт всегда выше старых прогнозов и слухов), опирайся на лучший источник и не тащи в разбор устаревшие или противоречащие ему оценки.
-4. ИСТОЧНИКИ И ЦИФРЫ: в каждом пункте поле `sources` с id из контекста (news:, bank:, feat:, data:, web:, user:). Технические id в квадратных скобках ([news:...], [bank:...], [feat:...], [data:...], [web:...], [user:...]) указывай ТОЛЬКО в массиве `sources` и НИКОГДА не вставляй в текст (headline, summary, text, effect, conditions, title, trigger). Цифры бери строго из контекста, не выдумывай суммы или проценты эффекта для компании. Если ключевых данных о компании не хватает - честно зафиксируй это в `data_gaps`, снизь `confidence` и не выдавай допущения за факты.
-5. УТОЧНЕНИЯ ПОЛЬЗОВАТЕЛЯ: если в контексте есть блок `УТОЧНЕНИЯ ПОЛЬЗОВАТЕЛЯ` (`user:*`), они имеют высший приоритет для фактов о компании, обязательно учти их и процитируй `user:*`.
-6. РАЗДЕЛЕНИЕ ПОЗИЦИИ БАНКА И ВЫВОДОВ ИИ: `bank_view` строится СТРОГО по источникам `bank:*`. Если найденные фрагменты аналитики банка устарели относительно события (например, прогноз банка сделан до нового решения регулятора, а более свежего отчёта банка нет) или не сходятся со свежими фактами — просто НЕ включай этот фрагмент в разбор (если актуальных тезисов банка нет, оставь `bank_view` пустым: `summary=""`, `points=[]`, `coverage="none"`). Не создавай искусственное противоречие ради галочки. Материалы с пометкой [устаревший] не используй в `bank_view`. Продукты банка предлагай только если это следует из признаков компании.
-7. ПОЛНОТА И ЛАКОНИЧНОСТЬ: `why_it_matters` опирается минимум на 2 признака компании (`feat:*`, `data:*`, `user:*`). Учти вторичные эффекты через контрагентов и группу. В `affected_areas` разложи влияние по 2-4 сферам компании. Не упоминай внутренние коэффициенты и баллы. Пиши по-русски, коротко, без шаблонных советов «следите за ситуацией».
-Объём: facts до 4, affected_areas 2-4, risks и opportunities до 3, scenarios 2-3, actions до 3, bank_view.points до 3, questions и data_gaps до 2. Каждый text не длиннее 2 предложений.
+ПРАВИЛА ТОЧНОСТИ:
+1. Анализируй только компанию {uid}. Не путай её с другими компаниями из новости, контрагентами и участниками группы.
+2. Общий рост рынка или экспорта не означает рост выручки компании: если эффект зависит от условий (мощности, контракты, квоты), назови их.
+3. Факты, цифры и даты о событии бери строго из контекста. При расхождении источников опирайся на самый свежий и авторитетный (решение регулятора и первоисточник выше старых прогнозов) и называй, чей это прогноз и от какой даты.
+4. В каждом пункте поле `sources` с id из контекста (news:, bank:, feat:, data:, web:, user:). В сам текст id в квадратных скобках не вставляй.
+5. `impact` это твоя ОЦЕНКА «в теории», единственное место, где можно считать самому. Переведи эффект в деньги для компании (₽ в год или месяц, % выручки или расходов) от её выручки, кредитов, ВЭД и контрагентов. Если деньги не посчитать, оцени в людях, днях задержки или доле выручки под риском. Давай диапазон, а допущение честно назови в `basis`.
+6. `deadline`: ближайший срок из новости (вступление в силу, подача, заседание). Если срока в новости нет, поставь разумный срок первого действия и напиши в `text`, что это ориентир.
+7. `bank_view` только по свежим материалам bank:* с датой отчёта. Устаревшие, помеченные [устаревший] или не по теме не бери: тогда summary="", points=[], coverage="none".
+8. Уточнения пользователя (user:*) важнее любых допущений, учти их и сошлись на user:*.
+9. `why_it_matters` опирается минимум на 2 признака компании (feat:*, data:*, user:*). Пиши по-русски, коротко, без воды и советов «следите за ситуацией», без внутренних коэффициентов и баллов.
+Объём: facts до 3, actions 1-3 (первое самое срочное), bank_view.points до 2. Больше ничего не добавляй.
 
 Ответ строго JSON:
-{{"headline":"до 100 символов: что меняется для компании","kind":"risk|chance|mixed",
-"what_happened":{{"summary":"2 предложения","facts":[{{"text":"...","status":"confirmed|reported|unclear","sources":["news:..."]}}],"timing":"когда произошло или вступает"}},
-"why_it_matters":{{"text":"3-4 предложения: причинно-следственная цепочка через признаки компании","sources":["feat:...","data:...","news:..."]}},
-"affected_areas":[{{"area":"id сферы","impact":"positive|negative|mixed (для компании)","effect":"что меняется в этой сфере компании, 1 предложение","sources":["..."]}}],
-"risks":[{{"title":"...","text":"...","probability":"low|medium|high","horizon":"...","sources":["..."]}}],
-"opportunities":[{{"title":"...","text":"...","conditions":"при каких условиях компания сможет этим воспользоваться","scope":"market|sector|company","horizon":"...","sources":["..."]}}],
-"bank_view":{{"summary":"как ситуацию оценивает Альфа-Банк (с датой отчёта), только по bank:*","points":[{{"text":"...","sources":["bank:..."]}}],"coverage":"full|partial|none"}},
-"scenarios":[{{"name":"базовый|негативный|позитивный","text":"...","trigger":"...","sources":["..."]}}],
-"actions":[{{"title":"глагол, до 60 символов","text":"...","owner":"кто в компании","urgency":"now|week|month|quarter","product":"продукт банка или пусто","sources":["..."]}}],
-"questions":["что уточнить"],"data_gaps":["..."],"confidence":0.0}}
-Сферы: {areas}"""
+{{"headline":"до 90 символов: что меняется для компании","kind":"risk|chance|mixed",
+"what_happened":{{"summary":"3-5 предложений: что произошло, кто решил, ключевые цифры и сроки, кого и как касается","facts":[{{"text":"короткий факт с цифрой или датой","status":"confirmed|reported|unclear","sources":["news:..."]}}],"timing":"когда произошло или вступает"}},
+"why_it_matters":{{"text":"1-2 предложения: через какие признаки это касается компании","sources":["feat:...","data:...","news:..."]}},
+"impact":{{"estimate":"до 60 символов со знаком, например «≈ −40–60 млн ₽ в год к процентным расходам»","direction":"negative|positive|mixed","basis":"1 предложение: из чего посчитано и какое допущение","sources":["feat:...","news:..."]}},
+"deadline":{{"date":"YYYY-MM-DD или пусто","text":"до 70 символов: что это за срок"}},
+"actions":[{{"title":"глагол, до 60 символов","text":"1 предложение: как именно","owner":"кто в компании","urgency":"now|week|month","product":"продукт банка, если прямо следует из признаков, иначе пусто","sources":["..."]}}],
+"bank_view":{{"summary":"1-2 предложения: позиция Альфа-Банка с датой отчёта","points":[{{"text":"...","sources":["bank:..."]}}],"coverage":"full|partial|none"}},
+"confidence":0.0}}"""
 
 CRITIC_PROMPT = """Ты независимый аудитор качества аналитического разбора. Строго сверь разбор с текстами источников ниже.
 Важно о типах источников:
@@ -456,10 +456,19 @@ def fmt_ctx(pool: Pool, p: dict, main_id: str | None, reasons: list[dict] | None
 LISTS = ("risks", "opportunities", "actions", "scenarios", "impact_channels", "affected_areas")
 
 
+# Поля с текстом у пунктов разбора: из них чистим технические id и прогоняем через фильтр вывода
+TEXT_FIELDS = ("text", "title", "explanation", "trigger", "conditions", "effect", "estimate", "basis")
+# Из них сверяем цифры с источниками. estimate и basis не сверяем: это явная оценка AI «в теории»
+CHECKED_TEXT_FIELDS = ("text", "title", "explanation", "trigger", "conditions", "effect")
+
+
 def _all_sourced(r: dict):
     wm = r.get("why_it_matters")
     if isinstance(wm, dict):
         yield "why_it_matters", wm
+    impact = r.get("impact")
+    if isinstance(impact, dict):
+        yield "impact", impact
     for f in (r.get("what_happened") or {}).get("facts") or []:
         if isinstance(f, dict):
             yield "facts", f
@@ -476,7 +485,7 @@ def _texts(r: dict) -> list[str]:
     out = [(r.get("what_happened") or {}).get("summary", ""), (r.get("why_it_matters") or {}).get("text", ""),
            (r.get("bank_view") or {}).get("summary", ""), r.get("headline", "")]
     for _, it in _all_sourced(r):
-        out += [str(it.get(k, "")) for k in ("text", "title", "explanation", "trigger", "conditions", "effect")]
+        out += [str(it.get(k, "")) for k in CHECKED_TEXT_FIELDS]
     return [t for t in out if t]
 
 
@@ -512,7 +521,7 @@ def _strip_inline_refs(val: Any) -> tuple[Any, list[str]]:
 def _clean_insight_inline_refs(r: dict, *, merge_sources: bool = True) -> None:
     """Чистит inline-ссылки [feat:...]/[data:...] из всех текстовых полей разбора; при merge_sources сохраняет id в sources."""
     r["headline"], _ = _strip_inline_refs(r.get("headline"))
-    for box_key, fields in (("what_happened", ("summary", "timing", "causes")), ("bank_view", ("summary",))):
+    for box_key, fields in (("what_happened", ("summary", "timing", "causes")), ("bank_view", ("summary",)), ("deadline", ("text",))):
         box = r.get(box_key)
         if isinstance(box, dict):
             for field in fields:
@@ -522,7 +531,7 @@ def _clean_insight_inline_refs(r: dict, *, merge_sources: bool = True) -> None:
         if not isinstance(it, dict):
             continue
         extracted: list[str] = []
-        for field in ("text", "title", "explanation", "trigger", "conditions", "effect"):
+        for field in TEXT_FIELDS:
             if field in it and isinstance(it[field], str):
                 cleaned, ids = _strip_inline_refs(it[field])
                 it[field] = cleaned
@@ -568,6 +577,7 @@ def normalize(r: dict) -> dict:
     wh["facts"] = objs(wh.get("facts") if isinstance(wh.get("facts"), list) else [])
     bv = r["bank_view"]
     bv["points"] = objs(bv.get("points") if isinstance(bv.get("points"), list) else [])
+    _normalize_impact_and_deadline(r)
     for _, it in _all_sourced(r):
         if isinstance(it, dict):
             s = it.get("sources")
@@ -578,6 +588,42 @@ def normalize(r: dict) -> dict:
     except (TypeError, ValueError):
         r["confidence"] = 0.5
     return r
+
+
+def _normalize_impact_and_deadline(r: dict) -> None:
+    """Оценка влияния в деньгах и срок: модель иногда отдаёт строку вместо объекта, приводим к одной форме."""
+    impact = r.get("impact")
+    if isinstance(impact, str):
+        impact = {"estimate": impact}
+    if isinstance(impact, dict):
+        estimate = str(impact.get("estimate") or impact.get("text") or "").strip()[:90]
+        direction = impact.get("direction")
+        if direction not in ("negative", "positive", "mixed"):
+            direction = {"risk": "negative", "chance": "positive"}.get(r.get("kind"), "mixed")
+        sources = impact.get("sources")
+        r["impact"] = {
+            "estimate": estimate,
+            "direction": direction,
+            "basis": str(impact.get("basis") or "").strip()[:300],
+            "sources": sources if isinstance(sources, list) else [],
+        }
+        if not estimate:
+            r.pop("impact")
+    else:
+        r.pop("impact", None)
+
+    deadline = r.get("deadline")
+    if isinstance(deadline, str):
+        deadline = {"text": deadline}
+    if isinstance(deadline, dict):
+        r["deadline"] = {
+            "date": dates.normalize_effective_date(deadline.get("date")),
+            "text": str(deadline.get("text") or "").strip()[:120],
+        }
+        if not r["deadline"]["date"] and not r["deadline"]["text"]:
+            r.pop("deadline")
+    else:
+        r.pop("deadline", None)
 
 
 CRITICAL_RULES = {"refs_exist", "items_sourced", "bank_attribution", "numbers"}
@@ -641,7 +687,9 @@ def verify(r: dict, pool: Pool, main_text: str) -> list[dict]:
     ch = [c for c in r["impact_channels"] if isinstance(c, dict)]
     ar = [a for a in r["affected_areas"] if isinstance(a, dict)]
     n_ch = max(len(ch), len(ar))
-    rules.append({"id": "channels", "name": "Минимум 2 канала влияния", "ok": n_ch >= 2, "detail": f"сфер влияния: {n_ch}"})
+    # В коротком разборе сфер нет вовсе: правило про сферы имеет смысл только для старого формата
+    if n_ch:
+        rules.append({"id": "channels", "name": "Минимум 2 канала влияния", "ok": n_ch >= 2, "detail": f"сфер влияния: {n_ch}"})
 
     known = set()
     for it in pool.items.values():
@@ -862,10 +910,15 @@ def run_insight(run: Run, force: bool = False) -> None:
         except (llm.LLMError, ValueError) as e:
             return {"goal": "Оценить влияние события на компанию", "steps": []}, {"model": "-", "cost": 0}, str(e)[:200]
 
+    # Быстрый режим без планировщика: базовых локальных инструментов хватает для короткого разбора, а план стоит лишний вызов модели
+    fast = config.INSIGHT_MODE != "deep"
     with ThreadPoolExecutor(max_workers=5) as ex:
-        plan_fut = ex.submit(_run_plan)
+        plan_fut = None if fast else ex.submit(_run_plan)
         base_futs = [ex.submit(exec_step, s) for s in base_steps]
-        plan, pr, plan_err = plan_fut.result()
+        if plan_fut:
+            plan, pr, plan_err = plan_fut.result()
+        else:
+            plan, pr, plan_err = {"goal": "Быстро оценить влияние события на компанию", "steps": []}, {"model": "-"}, None
         base_done = [f.result() for f in base_futs]
 
     if plan_err:
@@ -915,7 +968,8 @@ def run_insight(run: Run, force: bool = False) -> None:
     else:
         checks.append({"text": f"Аналитика банка: {len(pool.of('bank'))} фрагментов", "ok": True})
     n_news = len(pool.of("news"))
-    if len(main.get("text", "")) < 600 and n_news < 2 and ctx["web_calls"] < ctx["web_limit"]:
+    # Веб-поиск идёт через внешний API и съедает несколько секунд: в быстром режиме обходимся без него
+    if not fast and len(main.get("text", "")) < 600 and n_news < 2 and ctx["web_calls"] < ctx["web_limit"]:
         try:
             out = tools.call("web_search", {"query": main["title"][:180]}, ctx)
             added += len(pool.add(out["items"]))
@@ -935,8 +989,12 @@ def run_insight(run: Run, force: bool = False) -> None:
         uid=p["uid"], company_title=p["title"],
         areas=", ".join(f"{k} ({v})" for k, v in AREAS.items()),
     )
+    # Компактный JSON занимает около 1000 токенов: при ~170 ток/с это 6-7 секунд вместо прежних 20
+    synth_max_tokens = 1800 if fast else 4800
+    synth_timeout = 40 if fast else 95
     res, sr = llm.chat_json([{"role": "system", "content": synth_sys}, {"role": "user", "content": context}],
-                            role="agent", purpose="synth", run_id=run.id, max_tokens=4800, temperature=0.25, deep=True, timeout=95)
+                            role="agent", purpose="synth", run_id=run.id, max_tokens=synth_max_tokens, temperature=0.25, deep=True,
+                            timeout=synth_timeout)
     res = normalize(res)
     run.emit("llm", "Написал разбор", {"stage": "synth", "model": sr["model"], "tokens": sr["usage"].get("completion_tokens"),
                                        "prompt_tokens": sr["usage"].get("prompt_tokens"), "cost": round(sr["cost"], 3), "ms": sr["ms"]})
@@ -946,6 +1004,20 @@ def run_insight(run: Run, force: bool = False) -> None:
     rules = verify(res, pool, main_text)
     run.emit("verify", "Проверил правилами", {"rules": rules, "passed": sum(r["ok"] for r in rules), "total": len(rules)})
 
+    critic = None
+    excluded_bank_ids: set[str] = set()
+    if not fast:
+        res, rules, critic, excluded_bank_ids = _deep_review(run, res, rules, pool, p, main, sc, clars, news_id, rl, main_text, ctx)
+
+    # 9. final: выходной фильтр, честная оценка готовности + сохранение всех дополнительных источников с ссылками
+    _finish_insight(run, res, rules, critic, excluded_bank_ids, pool, main, sc, clars, news_id, rl, plan, steps, sr,
+                    content_h, clar_h)
+
+
+def _deep_review(run: Run, res: dict, rules: list, pool: Pool, p: dict, main: dict, sc: dict, clars: list, news_id: str,
+                 rl: dict, main_text: str, ctx: dict) -> tuple[dict, list, dict | None, set[str]]:
+    """Глубокий режим: ранний черновик, независимый критик другой моделью и до двух доработок."""
+    uid = run.uid
     # Отдаём ранний черновик разбора сразу после synth + verify, чтобы пользователь читал его без ожидания критика
     draft_res = copy.deepcopy(res)
     _sanitize_insight(draft_res, uid, pool)
@@ -1039,8 +1111,14 @@ def run_insight(run: Run, force: bool = False) -> None:
             has_bank_conflict = bool(_conflicting_bank_ids(res, pool, critic))
             if not still_bad or not llm.budget_state()["deep_allowed"] or (not changed and not has_bank_conflict):
                 break
+    return res, rules, critic, excluded_bank_ids
 
-    # 9. final: выходной фильтр, честная оценка готовности + сохранение всех дополнительных источников с ссылками
+
+def _finish_insight(run: Run, res: dict, rules: list, critic: dict | None, excluded_bank_ids: set[str], pool: Pool, main: dict,
+                    sc: dict, clars: list, news_id: str, rl: dict, plan: dict, steps: list, sr: dict,
+                    content_h: str, clar_h: str) -> None:
+    """Выходной фильтр, честная оценка готовности, сохранение в кэш и финальное событие."""
+    uid, role = run.uid, run.role
     guard_flags = _sanitize_insight(res, uid, pool)
     if guard_flags:
         security.log_event(uid, "output_guard", f"insight news={news_id} flags={','.join(guard_flags)}")
@@ -1149,6 +1227,9 @@ def demo_insight(run: Run, p: dict, main: dict, pool: Pool, sc: dict, rl: dict, 
         "headline": t.get("headline") or main["title"], "kind": kind,
         "what_happened": {"summary": text[:320], "facts": facts},
         "why_it_matters": {"text": why, "sources": [mid] + [f["id"] for f in feats[:2]]},
+        "impact": {"estimate": t.get("impact") or "", "basis": "Оценка AI при разметке ленты, по выручке и профилю компании.",
+                   "sources": [mid] + [f["id"] for f in feats[:1]]},
+        "deadline": {"date": t.get("due_date"), "text": t.get("due_note") or t.get("deadline_label") or ""},
         "affected_areas": areas,
         "risks": [{"title": AREAS[a["area"]], "text": a["effect"] or "Возможное ухудшение показателей в этой сфере.", "probability": "medium",
                    "horizon": "1–3 месяца", "sources": [mid]} for a in neg[:3]],
@@ -1239,7 +1320,7 @@ def critique(res: dict, pool: Pool, run: Run, main_id: str | None = None) -> dic
 
 
 PATCHABLE = {"headline", "kind", "what_happened", "why_it_matters", "impact_channels", "affected_areas", "risks", "opportunities", "bank_view",
-             "scenarios", "actions", "questions", "data_gaps", "confidence"}
+             "scenarios", "actions", "questions", "data_gaps", "confidence", "impact", "deadline"}
 
 
 def repair(
@@ -1318,9 +1399,12 @@ def _sanitize_insight(res: dict, uid: str, pool: Pool) -> list[str]:
         if isinstance(box, dict) and field in box:
             box[field] = clean(box[field])
     for _, it in _all_sourced(res):
-        for field in ("text", "title", "explanation", "trigger", "conditions", "effect"):
+        for field in TEXT_FIELDS:
             if field in it:
                 it[field] = clean(it[field])
+    deadline = res.get("deadline")
+    if isinstance(deadline, dict) and "text" in deadline:
+        deadline["text"] = clean(deadline["text"])
     for list_key in ("questions", "data_gaps"):
         if isinstance(res.get(list_key), list):
             res[list_key] = [clean(x) for x in res[list_key]]
@@ -1381,6 +1465,8 @@ def run_chat(run: Run, message: str, helper: dict | None = None) -> None:
                     pool.add([{**s, "id": sid}])
                 insight += ("\n\nОткрыт разбор события (используй его как контекст):\n" + f"Событие [news:{news_id}]: {ins['news']['title']}\n"
                             f"Итог: {ins.get('headline')}. {(ins.get('why_it_matters') or {}).get('text', '')}\n"
+                            f"Оценка влияния (вывод AI): {(ins.get('impact') or {}).get('estimate', '')}. "
+                            f"Срок: {(ins.get('deadline') or {}).get('text', '')} {(ins.get('deadline') or {}).get('date') or ''}\n"
                             "Риски: " + "; ".join(r.get("title", "") for r in ins.get("risks", [])) +
                             "\nДействия: " + "; ".join(a.get("title", "") for a in ins.get("actions", [])) +
                             "\nПозиция банка: " + (ins.get("bank_view") or {}).get("summary", ""))

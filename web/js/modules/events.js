@@ -82,11 +82,6 @@ document.addEventListener('click', async (e) => {
     say('Что это значит для нас и что сделать в первую очередь?');
     return;
   }
-  if ((t = el('[data-useful]'))) {
-    const id = t.dataset.useful;
-    await rateItem(id, S.useful.has(id) ? 'undo_useful' : 'useful');
-    return;
-  }
   if ((t = el('[data-read]'))) {
     const id = t.dataset.read;
     S.read.add(id); saveRead();
@@ -101,10 +96,6 @@ document.addEventListener('click', async (e) => {
     if (S.tab === 'read' && !S.items.some(isRead)) { S.tab = 'all'; writeFilters(); }
     renderFeed(); renderTeam(); renderHero();
     toast('Новость возвращена в ленту');
-    return;
-  }
-  if ((t = el('[data-nope]'))) {
-    await rateItem(t.dataset.nope, 'not_relevant');
     return;
   }
   if ((t = el('[data-undo]'))) {

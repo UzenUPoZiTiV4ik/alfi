@@ -12,7 +12,7 @@ import threading
 from datetime import datetime, time, timedelta, timezone as utc_timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from . import db, nlp, profile
+from . import db, nlp, profile, security
 from .taxonomy import FACTORS, ROLES, count_hits, sector_label
 
 MAX_TEAM = 4
@@ -272,6 +272,11 @@ def save(uid: str, role: str, ids: list[str], own: list[dict], schedules: dict[s
         watch = re.sub(r"\s+", " ", str(o.get("watch", ""))).strip()[:60]
         if not name or not watch:
             continue
+        if security.injection_score(f"{name} {watch}"):
+            security.log_event(uid, "prompt_injection_team", f"{name}: {watch}"[:200])
+            raise ValueError("Название или тема помощника похожи на попытку изменить инструкции")
+        name, _ = security.mask_pii(name)
+        watch, _ = security.mask_pii(watch)
         fur = str(o.get("fur", "")).upper() if _HEX.match(str(o.get("fur", ""))) else FUR["own"]
         raw = str(o.get("id", "")).lower()
         oid = raw if re.match(r"^own-[a-z0-9]{1,12}$", raw) else "own-" + (re.sub(r"[^a-z0-9]", "", raw)[-10:] or "x")

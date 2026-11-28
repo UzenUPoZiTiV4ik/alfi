@@ -64,10 +64,18 @@ def trigger_background_ingest() -> dict:
 
 
 def submit_user_news(uid: str, role: str, title: str, text: str = "", url: str | None = None) -> dict:
-    """Обработка пользовательской новости: подгрузка текста по URL, защита от инъекций/ПД, сохранение и скоринг."""
-    clean_url = (url or "").strip() or None
-    if clean_url and not clean_url.startswith(("http://", "https://")):
-        raise ValueError("Ссылка должна начинаться с http(s)://")
+    """Обработка пользовательской новости: защита от SSRF/инъекций/ПД, подгрузка текста по URL, сохранение и скоринг."""
+    raw_url = (url or "").strip() or None
+    clean_url = None
+    if raw_url:
+        try:
+            clean_url = security.validate_public_url(raw_url, resolve_dns=True)
+        except ValueError as exc:
+            security.log_event(uid, "ssrf_blocked", f"submit_news url={raw_url[:200]}")
+            raise ValueError(str(exc)) from exc
+    if security.injection_score(title + " " + (text or "")):
+        security.log_event(uid, "prompt_injection_submit", title[:200])
+        raise ValueError("Текст похож на попытку изменить инструкции")
     body_text = text or ""
     if clean_url and len(body_text) < 200:
         try:
@@ -76,10 +84,11 @@ def submit_user_news(uid: str, role: str, title: str, text: str = "", url: str |
                 body_text = got[0]["text"]
         except Exception:  # noqa: BLE001 работаем с тем, что ввёл пользователь
             pass
-    if security.injection_score(title + " " + body_text):
-        security.log_event(uid, "prompt_injection_submit", title[:200])
+    if body_text != (text or "") and security.injection_score(body_text):
+        security.log_event(uid, "prompt_injection_submit", f"fetched url={clean_url or ''}"[:200])
+    clean_title, _ = security.mask_pii(title)
     clean_text, _ = security.mask_pii(body_text)
-    news_id = news.submit(title, clean_text, clean_url, uid)
+    news_id = news.submit(clean_title, clean_text, clean_url, uid)
     scored = ranking.reasons_for(uid, role, news_id)
     return {
         "id": news_id,

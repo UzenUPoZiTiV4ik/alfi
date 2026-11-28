@@ -18,7 +18,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import agent, config, db, feedback as feedback_svc, gate, ingest, kb, llm, metrics, news, profile, ranking, sandbox, search, security, team
+from . import agent, config, db, feedback as feedback_svc, gate, ingest, kb, llm, metrics, middleware, news, profile, ranking, sandbox, search, security, team
 from .taxonomy import FACTORS, ROLES, SECTORS, TOPICS
 
 
@@ -28,14 +28,28 @@ async def lifespan(_app: FastAPI):
     yield
 
 
-app = FastAPI(lifespan=lifespan, title="Альфи · новостная аналитика для крупного бизнеса", version="1.4.0",
-              description="Персональные бизнес-инсайты из новостей и аналитики Альфа-Банка. Прототип для Альфа Хак.")
-if config.CORS_ORIGINS:
-    app.add_middleware(CORSMiddleware, allow_origins=config.CORS_ORIGINS, allow_credentials=True,
-                       allow_methods=["*"], allow_headers=["*"], expose_headers=["ETag", "X-Run-Id"])
-
+app = FastAPI(
+    lifespan=lifespan,
+    title="Альфи · новостная аналитика для крупного бизнеса",
+    version="1.4.0",
+    description="Персональные бизнес-инсайты из новостей и аналитики Альфа-Банка. Прототип для Альфа Хак.",
+    docs_url="/docs" if config.ENABLE_DOCS else None,
+    redoc_url="/redoc" if config.ENABLE_DOCS else None,
+    openapi_url="/openapi.json" if config.ENABLE_DOCS else None,
+)
+_cors_origins = [o for o in config.CORS_ORIGINS if o != "*"]
+if _cors_origins:
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=_cors_origins,
+        allow_credentials=True,
+        allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+        allow_headers=["Authorization", "Content-Type", "X-Admin-Token", "If-None-Match", "Last-Event-ID"],
+        expose_headers=["ETag", "X-Run-Id", "X-RateLimit-Limit", "X-RateLimit-Remaining", "X-RateLimit-Reset", "Retry-After"],
+    )
 
 app.add_middleware(gate.SiteGate)
+app.add_middleware(middleware.SecurityMiddleware)
 
 
 @app.get("/gate", include_in_schema=False)
@@ -80,11 +94,15 @@ def session(request: Request) -> Session:
     token = bearer(request) if "authorization" in request.headers else request.cookies.get(COOKIE)
     claims = security.verify(token)
     if not claims:
+        if token:
+            security.log_event(None, "auth_fail", f"invalid_token ip={security.client_ip(request)}")
         raise HTTPException(401, "Нужен вход")
     uid, role = claims.get("uid"), claims.get("role")
     if not isinstance(uid, str) or not isinstance(role, str) or role not in ROLES:
+        security.log_event(str(uid or ""), "auth_fail", f"invalid_role role={role}")
         raise HTTPException(403, "Недопустимая компания или роль")
     if not config.DEMO_MODE and not security.verify_company_membership(claims, uid, role):
+        security.log_event(uid, "auth_fail", f"membership_denied role={role}")
         raise HTTPException(403, "Нет доступа к компании или роли")
     return Session(uid=uid, role=role, is_admin=claims.get("is_admin") is True)
 
@@ -93,6 +111,8 @@ def admin(request: Request):
     token = bearer(request)
     claims = security.verify(token or request.cookies.get(COOKIE))
     if not security.is_service_admin(session=claims, token=request.headers.get("x-admin-token") or token):
+        security.log_event(claims.get("uid") if claims else None, "admin_denied",
+                           f"ip={security.client_ip(request)} path={request.url.path}")
         raise HTTPException(403, "Требуются служебные права")
 
 
@@ -101,10 +121,15 @@ def demo_only():
         raise HTTPException(403, "Деморежим выключен")
 
 
+def limit_key(key: str, kind: str, uid: str | None = None, message: str = "Слишком много запросов, подождите минуту") -> None:
+    decision = security.rate_check(key, kind)
+    if not decision.allowed:
+        security.log_event(uid, "rate_limit", f"{kind} key={key}")
+        raise HTTPException(429, message, headers=decision.headers())
+
+
 def limit(s: Session, kind: str) -> None:
-    if not security.rate_ok(s.uid, kind):
-        security.log_event(s.uid, "rate_limit", kind)
-        raise HTTPException(429, "Слишком много запросов, подождите минуту")
+    limit_key(s.uid, kind, uid=s.uid)
 
 
 def sse(run_id: str, after_seq: int = 0) -> StreamingResponse:
@@ -120,7 +145,7 @@ def sse(run_id: str, after_seq: int = 0) -> StreamingResponse:
 # ---------- Служебное ----------
 @app.get("/api/health")
 def health(request: Request):
-    if request.client and request.client.host in {"127.0.0.1", "::1"} and not request.headers.get("authorization") and not request.headers.get("x-admin-token"):
+    if security.is_local_direct(request) and not request.headers.get("authorization") and not request.headers.get("x-admin-token"):
         return {"ok": db.ping()}
     admin(request)
     return {"ok": True, **db.counts(), "llm": bool(config.LLM_API_KEY), "exa": bool(config.EXA_API_KEY)}
@@ -135,13 +160,15 @@ def meta():
 
 
 @app.get("/api/demo/companies", dependencies=[Depends(demo_only)])
-def demo_companies(q: str = "", sector: str = "", featured: bool = True):
+def demo_companies(request: Request, q: str = Query("", max_length=80), sector: str = Query("", max_length=40), featured: bool = True):
+    limit_key(security.client_ip(request), "read")
     return {"items": profile.search_companies(q=q, sector=sector, featured_only=featured)}
 
 
 @app.get("/api/demo/templates", dependencies=[Depends(demo_only)])
-def demo_templates():
+def demo_templates(request: Request):
     """Для тестовой плашки: компании из данных кейса и текстовые шаблоны «свой бизнес»."""
+    limit_key(security.client_ip(request), "read")
     return {"companies": profile.featured()[:8], "texts": sandbox.TEMPLATES}
 
 
@@ -151,9 +178,11 @@ class SandboxIn(BaseModel):
 
 @app.post("/api/demo/company", dependencies=[Depends(demo_only)])
 def demo_company(body: SandboxIn, request: Request):
-    if not security.rate_ok(request.client.host if request.client else "?", "submit"):
-        raise HTTPException(429, "Слишком много запросов")
-    return sandbox.create(security.mask_pii(body.description)[0])
+    limit_key(security.client_ip(request), "sandbox", message="Слишком много запросов")
+    try:
+        return sandbox.create(security.mask_pii(body.description)[0])
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
 
 
 class SessionIn(BaseModel):
@@ -166,15 +195,17 @@ def set_cookie(response: Response, request: Request, token: str):
     if not claims:
         raise HTTPException(401, "Сессия истекла")
     ttl = max(0, claims["exp"] - int(time.time()))
-    response.set_cookie(COOKIE, token, max_age=ttl, path=config.SITE_BASE or "/", httponly=True, secure=request.url.scheme == "https", samesite="lax")
+    response.set_cookie(
+        COOKIE, token, max_age=ttl, path=config.SITE_BASE or "/",
+        httponly=True, secure=security.cookie_secure(request), samesite="lax",
+    )
     response.headers["Cache-Control"] = "no-store"
 
 
 @app.post("/api/auth/session", dependencies=[Depends(demo_only)])
 @app.post("/api/session", dependencies=[Depends(demo_only)])
 def create_session(body: SessionIn, request: Request, response: Response):
-    if not security.rate_ok(request.client.host if request.client else "?", "session"):
-        raise HTTPException(429, "Слишком много входов")
+    limit_key(security.client_ip(request), "session", message="Слишком много входов")
     if body.role not in ROLES:
         raise HTTPException(400, "Неизвестная роль")
     uid = body.uid.strip().upper()
@@ -188,6 +219,7 @@ def create_session(body: SessionIn, request: Request, response: Response):
 
 @app.post("/api/auth/cookie")
 def exchange_cookie(request: Request, response: Response, s: Session = Depends(session)):
+    limit_key(security.client_ip(request), "session", uid=s.uid, message="Слишком много входов")
     token = bearer(request)
     if not token:
         raise HTTPException(401, "Нужен Bearer-токен")
@@ -197,7 +229,7 @@ def exchange_cookie(request: Request, response: Response, s: Session = Depends(s
 
 @app.post("/api/auth/logout")
 def logout(request: Request, response: Response):
-    response.delete_cookie(COOKIE, path=config.SITE_BASE or "/", httponly=True, secure=request.url.scheme == "https", samesite="lax")
+    response.delete_cookie(COOKIE, path=config.SITE_BASE or "/", httponly=True, secure=security.cookie_secure(request), samesite="lax")
     response.headers["Cache-Control"] = "no-store"
     return {"ok": True}
 
@@ -213,6 +245,7 @@ def me(s: Session = Depends(session)):
 
 @app.get("/api/profile")
 def get_profile(s: Session = Depends(session)):
+    limit(s, "read")
     p = dict(profile.build(s.uid))
     p["sensitivities"] = sorted(p["sensitivities"].values(), key=lambda x: -x["value"])
     return p
@@ -246,6 +279,7 @@ class TeamIn(BaseModel):
 @app.post("/api/team")
 @app.put("/api/team")
 def put_team(body: TeamIn, s: Session = Depends(session)):
+    limit(s, "team")
     try:
         return team.save(s.uid, s.role, body.ids, [o.model_dump() for o in body.own],
                          {key: value.model_dump() for key, value in body.schedules.items()})
@@ -255,6 +289,7 @@ def put_team(body: TeamIn, s: Session = Depends(session)):
 
 @app.put("/api/team/{member_id}/schedule")
 def put_schedule(member_id: str, body: ScheduleIn, s: Session = Depends(session)):
+    limit(s, "team")
     try:
         return team.set_schedule(s.uid, s.role, member_id, body.frequency, body.timezone)
     except ValueError as exc:
@@ -263,6 +298,7 @@ def put_schedule(member_id: str, body: ScheduleIn, s: Session = Depends(session)
 
 @app.delete("/api/team")
 def reset_team(s: Session = Depends(session)):
+    limit(s, "team")
     return team.save(s.uid, s.role, [], [])
 
 
@@ -281,19 +317,19 @@ def _feed_snapshot(uid: str, role: str, browse: bool, revision: tuple):
 
 @app.get("/api/feed")
 def get_feed(request: Request, q: str = Query("", max_length=200), offset: int = Query(0, ge=0),
-             limit: int | None = Query(None, ge=1, le=200), s: Session = Depends(session)):
+             limit_n: int | None = Query(None, alias="limit", ge=1, le=200), s: Session = Depends(session)):
+    limit(s, "read")
     team.ensure_ai(s.uid, s.role)
     status = feed_status(s)
     revision = (str(config.DB_PATH), db.feed_revision(), int(time.time() // 60),
                 status["triage_running"], status["team_selecting"])
     query = q.strip().casefold()
-    browse = bool(query or offset or limit is not None)
+    browse = bool(query or offset or limit_n is not None)
     feed = _feed_snapshot(s.uid, s.role, browse, revision)
     items = feed["items"]
     if query:
-        items = [item for item in items if query in " ".join(str(item.get(field) or "") for field in
-                 ("title", "headline", "lead", "why", "source")).casefold()]
-    size = limit if limit is not None else (config.FEED_SIZE if browse else len(items))
+        items = search.filter_feed_items(items, q, s.uid)
+    size = limit_n if limit_n is not None else (config.FEED_SIZE if browse else len(items))
     result = {**feed, **status, "items": items[offset:offset+size], "total": len(items), "offset": offset,
               "limit": size, "has_more": offset+size < len(items)}
     version = hashlib.sha256(db.j({key: value for key, value in result.items() if key != "ms"}).encode()).hexdigest()
@@ -314,6 +350,7 @@ def require_news(news_id: str, s: Session) -> dict:
 
 @app.get("/api/news/{news_id}")
 def get_news(news_id: str, s: Session = Depends(session)):
+    limit(s, "read")
     n = require_news(news_id, s)
     sc = ranking.reasons_for(s.uid, s.role, news_id)
     n["reasons"] = (sc or {}).get("reasons", [])
@@ -339,6 +376,7 @@ def submit_news(body: SubmitIn, s: Session = Depends(session)):
 # ---------- Разбор ----------
 @app.get("/api/insight/{news_id}")
 def get_insight(news_id: str, s: Session = Depends(session)):
+    limit(s, "read")
     r = agent.cached(s.uid, s.role, news_id)
     if not r:
         return JSONResponse({"cached": False}, status_code=404)
@@ -361,6 +399,7 @@ class ClarifyIn(BaseModel):
 
 @app.get("/api/insight/{news_id}/clarifications")
 def get_clarifications(news_id: str, s: Session = Depends(session)):
+    limit(s, "read")
     require_news(news_id, s)
     return {"items": agent.list_clarifications(s.uid, s.role, news_id)}
 
@@ -368,7 +407,7 @@ def get_clarifications(news_id: str, s: Session = Depends(session)):
 @app.post("/api/insight/{news_id}/clarify")
 def add_clarification(news_id: str, body: ClarifyIn, s: Session = Depends(session)):
     require_news(news_id, s)
-    limit(s, "chat")
+    limit(s, "clarify")
     try:
         return agent.add_clarification(s.uid, s.role, news_id, body.text, source="user")
     except ValueError as exc:
@@ -440,6 +479,7 @@ class FeedbackIn(BaseModel):
 
 @app.post("/api/feedback")
 def feedback(body: FeedbackIn, s: Session = Depends(session)):
+    limit(s, "feedback")
     require_news(body.news_id, s)
     if body.kind in feedback_svc.STATE_KINDS:
         return {"ok": True, **ranking.set_feedback(s.uid, s.role, body.news_id, body.kind)}
@@ -449,31 +489,39 @@ def feedback(body: FeedbackIn, s: Session = Depends(session)):
 # ---------- База знаний ----------
 @app.get("/api/kb/docs")
 def kb_docs(s: Session = Depends(session)):
+    limit(s, "read")
     return {"items": [d for d in kb.docs() if security.can_access_kb_doc(s.model_dump(), d)]}
 
 
 def require_doc(doc_id: str, s: Session):
     doc = kb.doc_row(doc_id)
     if not security.can_access_kb_doc(s.model_dump(), doc):
+        if doc is not None:
+            security.log_event(s.uid, "kb_acl_denied", f"doc={doc_id} role={s.role}")
         raise HTTPException(404, "Документ не найден")
     return doc
 
 
 @app.get("/api/kb/search")
-def kb_search(q: str = Query(min_length=1, max_length=300), limit: int = Query(8, ge=1, le=50), s: Session = Depends(session)):
-    return {"items": search.search_kb(q, k=limit, session=s.model_dump())}
+def kb_search(q: str = Query(min_length=1, max_length=300), limit_n: int = Query(8, alias="limit", ge=1, le=50), s: Session = Depends(session)):
+    limit(s, "read")
+    return {"items": search.search_kb(q, k=limit_n, session=s.model_dump())}
 
 
 @app.get("/api/kb/docs/{doc_id}")
 def kb_doc(doc_id: str, s: Session = Depends(session)):
+    limit(s, "read")
     doc = kb.doc(doc_id)
     if not security.can_access_kb_doc(s.model_dump(), doc):
+        if doc is not None:
+            security.log_event(s.uid, "kb_acl_denied", f"doc={doc_id} role={s.role}")
         raise HTTPException(404, "Документ не найден")
     return doc
 
 
 @app.get("/api/kb/chunks/{chunk_id}")
 def kb_chunk(chunk_id: str, s: Session = Depends(session)):
+    limit(s, "read")
     chunk = kb.chunk(chunk_id)
     if not chunk:
         raise HTTPException(404, "Фрагмент не найден")
@@ -483,6 +531,7 @@ def kb_chunk(chunk_id: str, s: Session = Depends(session)):
 
 @app.get("/api/kb/pdf/{doc_id}")
 def kb_pdf(doc_id: str, s: Session = Depends(session)):
+    limit(s, "read")
     doc = require_doc(doc_id, s)
     root = config.PDF_DIR.resolve()
     path = (root / doc["file"]).resolve()
@@ -490,7 +539,7 @@ def kb_pdf(doc_id: str, s: Session = Depends(session)):
         raise HTTPException(404, "PDF не найден")
     if not path or not path.exists():
         raise HTTPException(404, "PDF не найден")
-    return FileResponse(path, media_type="application/pdf", headers={"Content-Disposition": "inline"})
+    return FileResponse(path, media_type="application/pdf", headers={"Content-Disposition": "inline", "Cache-Control": "private, max-age=300"})
 
 
 # ---------- Метрики и сбор ----------
@@ -506,8 +555,7 @@ def ingest_state():
 
 @app.post("/api/ingest/run", dependencies=[Depends(admin)])
 def ingest_run():
-    if not security.rate_ok("service-admin", "ingest"):
-        raise HTTPException(429, "Слишком много запросов")
+    limit_key("service-admin", "ingest", message="Слишком много запросов")
     return ingest.trigger_background_ingest()
 
 

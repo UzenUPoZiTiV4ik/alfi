@@ -9,7 +9,7 @@ import pytest
 from anyio.from_thread import start_blocking_portal
 
 # Explicit environment before importing app.security. Never use developer secrets or live APIs.
-os.environ.update(SESSION_SECRET="s" * 40, ALFI_DEMO_MODE="0", LLM_API_KEY="", EXA_API_KEY="",
+os.environ.update(SESSION_SECRET="s" * 40, ALFI_DEMO_MODE="0", LLM_API_KEY="", EXA_API_KEY="", EXA_PROXY="",
                   INGEST_INTERVAL_MIN="0", INGEST_ON_START="0", ADMIN_API_TOKEN="", SITE_PASSWORD="", SITE_BASE="")
 
 from app import config, db, main, profile, ranking, search, security, team

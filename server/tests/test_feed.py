@@ -1,6 +1,8 @@
 from datetime import datetime
 
-from app import config, db, news, nlp, ranking, search, team
+import pytest
+
+from app import config, db, exa, metrics, news, nlp, ranking, search, team
 
 
 def test_shared_url_and_company_cluster_boundaries(article, client, auth):
@@ -146,3 +148,105 @@ def test_schedules_and_atomic_rejection(client, auth):
     assert client.get("/api/team", headers=auth()).json()["members"][0]["frequency"] == "week"
     assert client.put(url, headers=auth(), json={"frequency": "off"}).json()["next_run_at"] is None
     assert team.next_run_at("week", "America/New_York", datetime.fromisoformat("2026-03-06T18:00:00+00:00")) == "2026-03-09T13:00:00+00:00"
+
+
+def test_smart_feed_search_stems_order_synonyms_and_body(client, auth, article):
+    article(
+        "rate-cb",
+        title="Банк России сохранил ключевую ставку на уровне 18%",
+        extract={"summary": "Регулятор оставил ставку без изменений", "entities": ["Банк России"], "key_facts": ["ставка 18%"]},
+    )
+    article(
+        "tax-fns",
+        title="Налоговая служба обновила порядок проверок бизнеса",
+        extract={"summary": "Новые правила камеральных проверок", "entities": ["ФНС", "Северсталь"], "key_facts": ["НДС 20%"]},
+    )
+    db.ex("UPDATE news SET text=? WHERE id=?", ("Крупный производитель зерна Агропромхолдинг расширил экспорт в Турцию.", "tax-fns"))
+
+    # Разные падежи и обратный порядок слов + синоним «ЦБ» -> «Банк России»
+    res_cb = client.get("/api/feed?q=ставке+ЦБ", headers=auth()).json()
+    assert [it["id"] for it in res_cb["items"]] == ["rate-cb"]
+
+    # Поиск по сущности из LLM-разметки (нет в заголовке)
+    res_ent = client.get("/api/feed?q=Северстали", headers=auth()).json()
+    assert [it["id"] for it in res_ent["items"]] == ["tax-fns"]
+
+    # Поиск по полному тексту новости + синоним ВЭД -> экспорт
+    res_body = client.get("/api/feed?q=Агропромхолдинг+ВЭД", headers=auth()).json()
+    assert [it["id"] for it in res_body["items"]] == ["tax-fns"]
+
+
+def test_search_news_uses_extract_entities_and_synonyms(article):
+    article(
+        "n-rate",
+        title="Регулятор оценил инфляционные ожидания",
+        extract={"summary": "Банк России прокомментировал ДКП", "entities": ["Банк России"], "key_facts": ["ключевая ставка 18%"]},
+    )
+    article("n-other", title="Экспорт пшеницы вырос на 10%")
+    hits = search.search_news("ЦБ ставка", days=5)
+    assert hits and hits[0]["news_id"] == "n-rate"
+
+
+def test_exa_filters_tenders_and_recognizes_new_sources(monkeypatch):
+    captured_kwargs = {}
+
+    def fake_search(q, **kwargs):
+        captured_kwargs.update(kwargs)
+        return [
+            {"url": "https://tendik.ru/tender/eis223/123", "title": "КО №233 Поставка металлопроката", "text": "тендер", "published": None},
+            {"url": "https://example.ru/catalog/price/1", "title": "Цены на дизельное топливо в городе", "text": "прайс", "published": None},
+            {"url": "https://buh.ru/articles/nalogooblozhenie/", "title": "Налогообложение | БУХ.1С", "text": "раздел", "published": None},
+            {"url": "https://www.dp.ru/a/2026/11/28/grain", "title": "Экспорт зерна из портов вырос на 15%", "text": "Полный текст новости", "published": None},
+            {"url": "https://www.consultant.ru/law/hotdocs/1", "title": "ФНС утвердила новую форму декларации", "text": "Текст документа", "published": None},
+        ]
+
+    monkeypatch.setattr(exa, "search", fake_search)
+    items, err = news.fetch_exa("экспорт зерна")
+    assert err is None
+    assert captured_kwargs["category"] == "news"
+    assert "tendik.ru" in captured_kwargs["exclude_domains"]
+    assert [(it["source_id"], it["source"]) for it in items] == [
+        ("dp", "Деловой Петербург"),
+        ("consultant", "КонсультантПлюс"),
+    ]
+
+
+def test_submitted_news_never_enters_shared_pool(client, auth, article, monkeypatch):
+    article("pub-1", title="Общая новость рынка зерна")
+    before_counts = db.counts()["news"]
+    before_state = news.state()["total"]
+    before_metrics = metrics.content()
+
+    # Пустой или пробельный владелец не допускается
+    with pytest.raises(ValueError):
+        news.submit("Заголовок без владельца", "Текст новости", None, "   ")
+
+    r = client.post("/api/news/submit", headers=auth("AAA"), json={
+        "title": "Приватное событие только для клиента AAA",
+        "text": "Внутреннее сообщение о поставках пшеницы и ставке для AAA.",
+    })
+    assert r.status_code == 200
+    sub_id = r.json()["id"]
+
+    # В общих счётчиках, метриках, состоянии сборщика и публичном поиске новости нет
+    assert db.counts()["news"] == before_counts
+    assert news.state()["total"] == before_state
+    after_metrics = metrics.content()
+    assert after_metrics["news_5d"] == before_metrics["news_5d"]
+    assert after_metrics["sources"] == before_metrics["sources"]
+    assert all(x["news_id"] != sub_id for x in search.search_news("Приватное событие"))
+    assert all(x["news_id"] != sub_id for x in search.search_news("Приватное событие", uid="BBB"))
+    assert client.get(f"/api/news/{sub_id}", headers=auth("BBB")).status_code == 404
+    assert all(it["id"] != sub_id for it in client.get("/api/feed", headers=auth("BBB")).json()["items"])
+
+    # Общий сбор (tag_new, cluster, ingest) не трогает и не считает приватную новость
+    monkeypatch.setattr(news, "FEEDS", [])
+    monkeypatch.setattr(news, "EXA_QUERIES", [])
+    ing = news.ingest(use_exa=False, extract=False)
+    assert ing["total"] == before_counts
+    assert ing["sources"] == 1  # только источник pub-1, без «Добавлено вами»
+    assert db.q1("SELECT cluster_id, user_uid FROM news WHERE id=?", (sub_id,)) == {"cluster_id": sub_id, "user_uid": "AAA"}
+
+    # При этом самому владельцу AAA новость видна в ленте и поиске
+    assert any(it["id"] == sub_id for it in client.get("/api/feed", headers=auth("AAA")).json()["items"])
+    assert any(x["news_id"] == sub_id for x in search.search_news("Приватное событие", uid="AAA"))

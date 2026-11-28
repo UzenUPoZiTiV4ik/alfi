@@ -1,0 +1,430 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Альфи · безопасность и Docker</title>
+<meta name="viewport" content="width=1600">
+<!--
+  Карточки про безопасность в стиле docs/changelog. Каждый .slide рендерится в PNG 3200×2000:
+  NODE_PATH=/Users/pozitiv4ik/alfabankdeep/node_modules node docs/diagrams/render.js docs/security/index.html docs/security
+  Все цифры взяты из server/app/{security,middleware,config,gate}.py, Dockerfile, docker-compose*.yml, .github/workflows/ci.yml
+-->
+<style>
+  :root {
+    --red: #EF3124;
+    --red-ink: #C21F14;
+    --red-soft: #FBD3CF;
+    --red-wash: #FDF0EE;
+    --ink: #1A1A1C;
+    --muted: #6D7076;
+    --hair: rgba(26, 26, 28, .1);
+    --bg: #F3F4F5;
+    --was: #C5C7CB;
+    --noise: #E3E4E7;
+    --text: #1C1D20;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: Inter, -apple-system, "SF Pro Text", "Segoe UI", Roboto, Arial, sans-serif;
+    background: #D9DADD;
+    color: var(--ink);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  code, .mono { font: 650 13.5px/1.3 ui-monospace, "SF Mono", Menlo, monospace; }
+
+  /* ---------- Каркас слайда (как в docs/changelog) ---------- */
+  .slide {
+    position: relative;
+    width: 1600px;
+    height: 1000px;
+    margin: 40px auto;
+    padding: 52px 72px 48px;
+    background: var(--bg);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .top { display: flex; align-items: center; gap: 12px; }
+  .tag { display: inline-flex; align-items: center; height: 32px; padding: 0 13px; border-radius: 10px; background: var(--red); color: #fff; font-size: 15px; font-weight: 700; }
+  .num { font-size: 15px; font-weight: 600; color: var(--muted); }
+  h1 { margin-top: 16px; font-size: 44px; line-height: 1.07; font-weight: 800; letter-spacing: -.03em; }
+  .ask { margin-top: 12px; max-width: 1180px; font-size: 18px; line-height: 1.45; }
+  .ask span { color: var(--muted); }
+  .corner { position: absolute; right: 40px; top: 18px; width: 170px; height: 170px; pointer-events: none; }
+  .corner img { width: 100%; height: 100%; object-fit: contain; display: block; }
+
+  .body { flex: 1; min-height: 0; margin-top: 22px; display: grid; grid-template-columns: 1fr 560px; gap: 16px; }
+  .col { display: flex; flex-direction: column; gap: 14px; min-height: 0; min-width: 0; }
+  .card { background: #fff; border-radius: 24px; padding: 20px 26px; min-width: 0; }
+  .grow { flex: 1; display: flex; flex-direction: column; }
+
+  .head { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
+  h2 { font-size: 21px; line-height: 1.2; font-weight: 750; letter-spacing: -.015em; }
+  .sub { margin-top: 5px; font-size: 15px; line-height: 1.42; color: var(--muted); }
+  .sub b { color: var(--ink); font-weight: 650; }
+  .legend { display: flex; gap: 16px; font-size: 14px; color: var(--muted); white-space: nowrap; }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .legend i { width: 14px; height: 14px; border-radius: 4px; }
+  .nw { white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .foot { margin-top: auto; padding-top: 12px; border-top: 1px solid var(--hair); font-size: 14.5px; line-height: 1.42; color: var(--muted); }
+  .foot b { color: var(--ink); font-weight: 700; }
+  .foot code { color: var(--ink); }
+
+  /* ---------- Плашки: серая = было, розовая = стало, красная = главное ---------- */
+  .chips { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
+  .chips span { display: inline-flex; align-items: center; height: 27px; padding: 0 9px; border-radius: 7px; background: var(--red-soft); color: var(--red-ink); font-size: 13.5px; font-weight: 700; white-space: nowrap; }
+  .chips span.hot { background: var(--red); color: #fff; }
+  .chips span code { font-size: 13px; }
+  .old { display: inline-flex; align-items: center; min-height: 27px; padding: 4px 9px; border-radius: 7px; background: var(--noise); color: #55585E; font-size: 13.5px; font-weight: 650; line-height: 1.3; }
+  .old code { font-size: 13px; }
+  .arr { font-size: 17px; font-weight: 800; color: var(--red); text-align: center; }
+
+  /* ===== Слайд 1: периметр ===== */
+  .perim { margin-top: 10px; display: grid; grid-template-columns: 132px 172px 16px 1fr; gap: 6px 10px; align-items: center; }
+  .perim .lbl { font-size: 15px; font-weight: 700; line-height: 1.25; }
+  .perim .lbl small { display: block; font: 600 12.5px/1.3 ui-monospace, "SF Mono", Menlo, monospace; color: var(--muted); }
+  .perim .line { grid-column: 1 / -1; height: 1px; background: var(--hair); }
+
+  /* ---------- Слайд 1: лимиты ---------- */
+  .limits { margin-top: 8px; display: grid; grid-template-columns: 1fr 292px; gap: 24px; }
+  .limits h3, .tiles-head { font-size: 14px; font-weight: 700; color: var(--muted); }
+  .bars { margin-top: 6px; display: grid; grid-template-columns: 70px 118px 1fr 66px; gap: 3px 10px; align-items: center; }
+  .bars code { font-size: 13.5px; }
+  .bars small { font-size: 13px; color: var(--muted); white-space: nowrap; }
+  .bars i { display: block; height: 16px; border-radius: 5px; background: var(--bg); overflow: hidden; }
+  .bars i u { display: block; height: 100%; border-radius: 5px; background: var(--red-soft); }
+  .bars i u.hot { background: var(--red); }
+  .bars em { font-style: normal; text-align: right; font-size: 14.5px; font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .bars em small { font-weight: 600; }
+  .tiles { margin-top: 8px; display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+  .tile { border-radius: 10px; padding: 8px 11px; background: var(--red-wash); }
+  .tile code { color: var(--red-ink); }
+  .tile b { display: block; margin-top: 4px; font-size: 22px; line-height: 1; font-weight: 800; color: var(--red-ink); font-variant-numeric: tabular-nums; }
+  .tile b small { font-size: 13.5px; font-weight: 700; }
+  .tile span { display: block; margin-top: 5px; font-size: 12.5px; line-height: 1.3; color: var(--muted); }
+  .tile.hot { background: var(--red); }
+  .tile.hot code, .tile.hot b, .tile.hot span { color: #fff; }
+
+  /* ---------- Слайд 1: Docker ---------- */
+  .docker { margin-top: 6px; display: flex; flex-direction: column; justify-content: space-between; flex: 1; }
+  .dk { padding: 13px 0; border-bottom: 1px solid var(--hair); }
+  .dk:last-child { border-bottom: 0; padding-bottom: 0; }
+  .dk h3 { font-size: 15.5px; font-weight: 750; }
+  .dk-row { margin-top: 7px; display: grid; grid-template-columns: 48px 1fr; gap: 10px; align-items: start; }
+  .dk-row > span { padding-top: 5px; font-size: 13.5px; font-weight: 650; color: var(--muted); }
+  .dk-row > span.n { color: var(--red-ink); font-weight: 750; }
+
+  /* ===== Слайд 2: рубежи ===== */
+  .flow { margin-top: 14px; display: grid; grid-template-columns: 4fr 1fr; gap: 10px; }
+  .flow div { font-size: 13px; font-weight: 700; color: var(--muted); }
+  .flow div::after { content: " →"; color: var(--red); font-weight: 800; }
+  .steps { margin-top: 8px; display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; }
+  .steps > div { min-width: 0; }
+  .steps i { display: block; height: 8px; border-radius: 4px; background: var(--red-soft); }
+  .steps i.hot { background: var(--red); }
+  .steps .n { display: block; margin-top: 9px; font-size: 13px; font-weight: 800; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .steps b { display: block; min-height: 38px; margin-top: 2px; font-size: 15px; line-height: 1.25; font-weight: 750; }
+  .steps span { display: block; margin-top: 4px; font-size: 13.5px; line-height: 1.36; color: var(--muted); }
+  .steps span code { font-size: 12.5px; color: var(--ink); }
+  .steps .is-hot b { color: var(--red-ink); }
+
+  /* ---------- Слайд 2: матрица RBAC ---------- */
+  .matrix { margin-top: 14px; display: grid; grid-template-columns: 190px repeat(4, 1fr); gap: 4px; align-items: center; }
+  .matrix .hd { padding-bottom: 4px; font-size: 14px; font-weight: 700; color: var(--muted); text-align: center; line-height: 1.25; }
+  .matrix .hd small { display: block; font: 600 12px/1.3 ui-monospace, "SF Mono", Menlo, monospace; }
+  .matrix .role { font-size: 15px; font-weight: 700; display: flex; align-items: baseline; gap: 8px; }
+  .matrix .role code { font-size: 12.5px; font-weight: 600; color: var(--muted); }
+  .cell { height: 38px; border-radius: 7px; background: var(--noise); display: grid; place-items: center; font-size: 13px; font-weight: 700; color: #9A9DA3; }
+  .cell.on { background: var(--red); color: #fff; }
+  .cell.base { background: var(--red-soft); color: var(--red-ink); }
+
+  /* ---------- Слайд 2: журналы ---------- */
+  .logs { margin-top: 14px; display: flex; flex-direction: column; gap: 5px; }
+  .log { display: grid; grid-template-columns: 148px 1fr; gap: 12px; align-items: center; padding: 13px 14px; border-radius: 9px; background: var(--red-wash); }
+  .log code { color: var(--red-ink); font-size: 13.5px; }
+  .log code + code { display: block; }
+  .log span { font-size: 14px; line-height: 1.38; color: var(--ink); }
+  .budget { margin-top: 22px; }
+  .budget .q { font-size: 15px; font-weight: 700; }
+  .budget-track { position: relative; margin-top: 8px; height: 18px; border-radius: 5px; background: var(--bg); }
+  .budget-track u { position: absolute; left: 0; top: 0; bottom: 0; width: 26.7%; border-radius: 5px 0 0 5px; background: var(--red-soft); }
+  .budget-track s { position: absolute; left: 26.7%; top: 0; bottom: 0; right: 0; border-radius: 0 5px 5px 0; background: repeating-linear-gradient(135deg, var(--red) 0 4px, var(--red-soft) 4px 8px); }
+  .budget-track i { position: absolute; top: -4px; bottom: -4px; width: 0; border-left: 2px solid var(--ink); }
+  .budget-labels { position: relative; height: 34px; margin-top: 5px; font-size: 13px; line-height: 1.3; font-weight: 650; color: var(--muted); }
+  .budget-labels span { position: absolute; white-space: nowrap; }
+  .budget-labels b { display: block; font-size: 14px; font-weight: 800; color: var(--ink); font-variant-numeric: tabular-nums; }
+  .checks-row { margin-top: auto; padding-top: 12px; border-top: 1px solid var(--hair); }
+  .checks-row .q { font-size: 14.5px; font-weight: 700; color: var(--muted); }
+  .checks-row .chips { margin-top: 7px; }
+
+  /* ---------- Слайд 2: прототип / банк ---------- */
+  .vs { margin-top: 12px; display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+  .vs .chips { margin-top: 8px; }
+  .vs .chips span.plan { background: repeating-linear-gradient(135deg, var(--noise) 0 5px, #F6F6F7 5px 10px); color: #4A4D52; }
+  .vs h3 { font-size: 14.5px; font-weight: 750; color: var(--red-ink); }
+  .vs h3.plan { color: var(--muted); }
+</style>
+</head>
+<body>
+
+<!-- ================= 1. Периметр и Docker ================= -->
+<section class="slide" data-name="01-perimeter-docker">
+  <div class="top"><span class="tag">Безопасность и Docker</span><span class="num">1 / 2</span></div>
+  <h1>Периметр, лимиты запросов и изоляция в Docker</h1>
+  <p class="ask"><span>Критерий жюри:</span> защита данных, контроль нагрузки, обработка сбоев и воспроизводимый запуск в Docker.</p>
+  <span class="corner" data-cat="law"></span>
+
+  <div class="body">
+    <div class="col">
+      <div class="card">
+        <div class="head">
+          <h2>Веб-периметр и сессии: было / стало</h2>
+          <div class="legend"><span><i style="background:var(--noise)"></i>было</span><span><i style="background:var(--red-soft)"></i>стало</span></div>
+        </div>
+        <div class="perim">
+          <div class="lbl">Заголовки браузера</div>
+          <div class="old">3 заголовка в nginx</div>
+          <div class="arr">→</div>
+          <div class="chips"><span class="hot">CSP</span><span>HSTS</span><span>X-Frame-Options</span><span>nosniff</span><span>Referrer</span><span>Permissions-Policy</span></div>
+          <div class="line"></div>
+
+          <div class="lbl">Cookie<small>alfi_session<br>alfi_gate</small></div>
+          <div class="old">без Secure за nginx, общий секрет</div>
+          <div class="arr">→</div>
+          <div class="chips"><span>HttpOnly</span><span>SameSite=Lax</span><span>Secure по X-Forwarded-Proto</span><span class="hot">раздельные HMAC-ключи</span></div>
+          <div class="line"></div>
+
+          <div class="lbl">CSRF и размер тела</div>
+          <div class="old">без проверок</div>
+          <div class="arr">→</div>
+          <div class="chips"><span class="hot">Origin / Sec-Fetch-Site</span><span><code>/api/gate</code>&nbsp;до 4 КБ</span><span>API до 64 КБ, иначе 413</span></div>
+          <div class="line"></div>
+
+          <div class="lbl">Реальный IP<small>за прокси</small></div>
+          <div class="old"><code>127.0.0.1</code>&nbsp;у всех</div>
+          <div class="arr">→</div>
+          <div class="chips"><span class="hot">TRUSTED_PROXIES (CIDR)</span><span><code>/api/health</code>&nbsp;не обойти через прокси</span></div>
+          <div class="line"></div>
+
+          <div class="lbl">Ошибки и /docs</div>
+          <div class="old">сырые исключения, открытый Swagger</div>
+          <div class="arr">→</div>
+          <div class="chips"><span class="hot">секреты и пути вырезаны из ошибок</span><span><code>/docs</code>&nbsp;выключен в проде</span></div>
+        </div>
+      </div>
+
+      <div class="card grow">
+        <div class="head">
+          <h2>12 настраиваемых лимитов запросов в .env</h2>
+          <div class="legend"><span>дефолты из config.py</span></div>
+        </div>
+        <div class="limits">
+          <div>
+            <h3>Окно 1 минута</h3>
+            <div class="bars" id="bars"></div>
+          </div>
+          <div>
+            <div class="tiles-head">Длинное окно, дорогие действия</div>
+            <div class="tiles">
+              <div class="tile"><code>submit</code><b>5 <small>/ 5 мин</small></b><span>своя новость</span></div>
+              <div class="tile"><code>sandbox</code><b>5 <small>/ 5 мин</small></b><span>тестовая компания</span></div>
+              <div class="tile hot"><code>gate</code><b>6 <small>/ 5 мин</small></b><span>неверный пароль, потом блок 15 мин</span></div>
+              <div class="tile"><code>ingest</code><b>2 <small>/ 10 мин</small></b><span>ручной сбор новостей</span></div>
+            </div>
+          </div>
+        </div>
+        <p class="foot">При <b>429</b> сервер отдаёт <code>Retry-After</code> и <code>X-RateLimit-*</code>. Память <code>_hits</code> чистится сама, <b>до 10 000 ключей</b>. Всё выключается флагом <code>RATE_LIMIT_ENABLED</code>.</p>
+      </div>
+    </div>
+
+    <div class="col">
+      <div class="card grow">
+        <div class="head">
+          <h2>Изолированный Docker-контейнер</h2>
+          <div class="legend"><span><i style="background:var(--noise)"></i>было</span><span><i style="background:var(--red-soft)"></i>стало</span></div>
+        </div>
+        <div class="docker">
+          <div class="dk">
+            <h3>Пользователь</h3>
+            <div class="dk-row"><span>было</span><div><span class="old">root (UID 0)</span></div></div>
+            <div class="dk-row"><span class="n">стало</span><div class="chips"><span class="hot">non-root alfi</span><span>UID 1000</span><span>код только на чтение</span></div></div>
+          </div>
+          <div class="dk">
+            <h3>Сборка</h3>
+            <div class="dk-row"><span>было</span><div><span class="old">1 этап + pytest, docx, uv</span></div></div>
+            <div class="dk-row"><span class="n">стало</span><div class="chips"><span class="hot">multi-stage</span><span>в образе только runtime .venv</span><span>без тестов и uv</span></div></div>
+          </div>
+          <div class="dk">
+            <h3>Файловая система</h3>
+            <div class="dk-row"><span>было</span><div><span class="old">запись везде</span></div></div>
+            <div class="dk-row"><span class="n">стало</span><div class="chips"><span class="hot">read_only: true</span><span>запись только в том data/</span><span>tmpfs /tmp noexec</span></div></div>
+          </div>
+          <div class="dk">
+            <h3>Права Linux и ресурсы</h3>
+            <div class="dk-row"><span>было</span><div><span class="old">все права по умолчанию, без лимитов</span></div></div>
+            <div class="dk-row"><span class="n">стало</span><div class="chips"><span class="hot">cap_drop: ALL</span><span>no-new-privileges</span><span>pids 256</span><span>2 ГБ RAM</span><span>2 CPU</span><span>логи 3×10 МБ</span></div></div>
+          </div>
+          <div class="dk">
+            <h3>Сеть и прод</h3>
+            <div class="dk-row"><span>было</span><div><span class="old">порт 8000 открыт на всех интерфейсах</span></div></div>
+            <div class="dk-row"><span class="n">стало</span><div class="chips"><span class="hot">127.0.0.1:8000 за nginx/HTTPS</span><span>docker-compose.prod.yml</span><span>проверка образа в GitHub CI</span></div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= 2. ИИ, данные и аудит ================= -->
+<section class="slide" data-name="02-ai-data-audit">
+  <div class="top"><span class="tag">Безопасность ИИ и данных</span><span class="num">2 / 2</span></div>
+  <h1>Защита агента, данных компании и журнал аудита</h1>
+  <p class="ask"><span>Критерий жюри:</span> разграничение доступа, защита чувствительных данных, контроль и журналирование обращений к инструментам.</p>
+  <span class="corner" data-cat="money"></span>
+
+  <div class="body">
+    <div class="col">
+      <div class="card">
+        <div class="head">
+          <h2>5 рубежей защиты на пути запроса и ответа</h2>
+          <div class="legend"><span><i style="background:var(--red-soft)"></i>вход</span><span><i style="background:var(--red)"></i>выход модели</span></div>
+        </div>
+        <div class="flow"><div>Запрос пользователя и внешние данные</div><div>Ответ модели</div></div>
+        <div class="steps">
+          <div><i></i><span class="n">1</span><b>Маскировка ПД и секретов</b><span>ИНН, ОГРН, БИК, СНИЛС, паспорт, карты, счета, телефоны, email, <code>sk-</code>/JWT. На входе и в журналах</span></div>
+          <div><i></i><span class="n">2</span><b>Анти-инъекция</b><span>чистит невидимые символы и ловит подмену букв лат/кир. Чат, уточнения, новость, песочница, имя помощника</span></div>
+          <div><i></i><span class="n">3</span><b>RBAC и изоляция</b><span><code>uid</code> только из подписи сессии, права по 6 ролям, ACL на документы и PDF базы знаний</span></div>
+          <div><i></i><span class="n">4</span><b>SSRF и XML-щит</b><span>нельзя <code>127.0.0.1</code>, <code>169.254.*</code>, <code>10.*</code>, пароли и порты в URL. Нет DOCTYPE/ENTITY и RSS больше 5 МБ</span></div>
+          <div class="is-hot"><i class="hot"></i><span class="n">5</span><b>Output Guard</b><span>проверяет ответ перед показом: срезает утечки промпта, секреты, ПД и чужие <code>U_*</code> UID</span></div>
+        </div>
+      </div>
+
+      <div class="card grow">
+        <div class="head">
+          <h2>Разграничение доступа к данным компании (RBAC)</h2>
+          <div class="legend"><span><i style="background:var(--red)"></i>есть доступ</span><span><i style="background:var(--noise)"></i>нет</span></div>
+        </div>
+        <div class="matrix" id="matrix"></div>
+        <p class="foot"><b>Профиль, новости, поиск и аналитика банка</b> доступны всем ролям. Документы базы знаний можно сузить ACL по <code>company_uids</code> и <code>roles</code>.</p>
+      </div>
+    </div>
+
+    <div class="col">
+      <div class="card grow">
+        <h2>Журналы аудита и контроль бюджета</h2>
+        <div class="logs">
+          <div class="log"><code>tool_audit</code><span>каждый вызов инструмента: роль, аргументы без ПД и секретов, статус, мс</span></div>
+          <div class="log"><code>security_events</code><span>инъекции, 429, SSRF, CSRF, 413, отказы входа и ACL, срабатывания Output Guard</span></div>
+          <div class="log"><div><code>llm_calls</code><code>llm_reservations</code></div><span>расход на LLM за день с транзакционным резервом, ключи вычищаются из ошибок</span></div>
+        </div>
+        <div class="budget">
+          <div class="q">Дневной лимит на LLM</div>
+          <div class="budget-track"><u></u><s></s><i style="left:26.7%"></i><i style="left:calc(100% - 2px)"></i></div>
+          <div class="budget-labels">
+            <span style="left:0"><b>0 ₽</b></span>
+            <span style="left:26.7%; transform:translateX(-50%); text-align:center"><b>120 ₽</b>стоп глубоким разборам</span>
+            <span style="right:0; text-align:right"><b>450 ₽</b>стоп всем вызовам</span>
+          </div>
+        </div>
+        <div class="checks-row">
+          <div class="q">Подтверждено проверками</div>
+          <div class="chips"><span class="hot">71 автотест</span><span>pytest -W error</span><span>ruff</span><span>node --check</span><span>smoke-тест Docker</span></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Прототип сейчас и целевой контур в банке</h2>
+        <div class="vs">
+          <div>
+            <h3>В прототипе</h3>
+            <div class="chips"><span>HMAC-сессии</span><span>RBAC и ACL БЗ</span><span>маскировка ПД</span><span>Output Guard</span><span>12 лимитов в .env</span><span>аудит в SQLite</span><span class="hot">non-root Docker</span></div>
+          </div>
+          <div>
+            <h3 class="plan">В проде банка</h3>
+            <div class="chips"><span class="plan">корпоративный SSO / ДБО</span><span class="plan">сетевой DLP-шлюз</span><span class="plan">аудит в SIEM</span><span class="plan">PostgreSQL</span><span class="plan">распределённый Redis rate-limit</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<script>
+  // ---------- Слайд 1: лимиты с окном 1 минута (RATE_LIMIT_DEFAULTS из server/app/config.py) ----------
+  const minuteLimits = [
+    { kind: 'global', hint: 'все /api с IP', perMinute: 180 },
+    { kind: 'read', hint: 'лента, профиль', perMinute: 90 },
+    { kind: 'session', hint: 'входы', perMinute: 30 },
+    { kind: 'feedback', hint: 'оценки', perMinute: 30 },
+    { kind: 'team', hint: 'команда', perMinute: 20 },
+    { kind: 'chat', hint: 'чат агента', perMinute: 12 },
+    { kind: 'clarify', hint: 'уточнения', perMinute: 10 },
+    { kind: 'insight', hint: 'новый разбор', perMinute: 6 },
+  ];
+  const MINUTE_MAX = 180;
+
+  document.getElementById('bars').innerHTML = minuteLimits.map((limit) => {
+    const width = (limit.perMinute / MINUTE_MAX * 100).toFixed(1);
+    const isGlobal = limit.kind === 'global';
+    const barClass = isGlobal ? ' class="hot"' : '';
+    return `<code>${limit.kind}</code><small>${limit.hint}</small>`
+      + `<i><u${barClass} style="width:${width}%"></u></i>`
+      + `<em>${limit.perMinute} <small>/ мин</small></em>`;
+  }).join('');
+
+  // ---------- Слайд 2: матрица ROLE_TOOLS из server/app/security.py ----------
+  const tools = [
+    { title: 'Контрагенты', code: 'get_counterparties' },
+    { title: 'Группа компаний', code: 'get_group_structure' },
+    { title: 'Связи физлиц', code: 'get_linked_companies' },
+  ];
+
+  const roles = [
+    { title: 'Владелец', code: 'owner', access: [1, 1, 1] },
+    { title: 'Гендиректор', code: 'ceo', access: [1, 1, 1] },
+    { title: 'Финдиректор', code: 'cfo', access: [1, 1, 0] },
+    { title: 'Казначей', code: 'treasurer', access: [1, 0, 0] },
+    { title: 'C-level', code: 'clevel', access: [1, 0, 0] },
+    { title: 'Бухгалтер', code: 'accountant', access: [0, 1, 0] },
+  ];
+
+  function accessCell(hasAccess) {
+    return hasAccess ? '<div class="cell on">доступ</div>' : '<div class="cell">нет</div>';
+  }
+
+  const matrixHead = '<span></span><div class="hd">Базовые<small>профиль, новости</small></div>'
+    + tools.map((tool) => `<div class="hd">${tool.title}<small>${tool.code}</small></div>`).join('');
+
+  const matrixRows = roles.map((role) => {
+    const cells = role.access.map(accessCell).join('');
+    return `<div class="role">${role.title}<code>${role.code}</code></div><div class="cell base">все</div>${cells}`;
+  }).join('');
+
+  document.getElementById('matrix').innerHTML = matrixHead + matrixRows;
+</script>
+
+<script src="../../web/js/mascot.js"></script>
+<script src="../../web/js/mascot-reference.js"></script>
+<script>
+  // Маскот в углу, как на changelog-слайдах
+  (function () {
+    const mascot = window.Mascot;
+    document.querySelectorAll('[data-cat]').forEach((el) => {
+      const src = mascot && mascot.img ? mascot.img(el.dataset.cat, 380) : '';
+      if (!src) {
+        return;
+      }
+      const image = new Image();
+      image.alt = '';
+      image.src = src;
+      el.appendChild(image);
+    });
+    document.body.dataset.ready = '1';
+  })();
+</script>
+</body>
+</html>

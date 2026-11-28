@@ -20,10 +20,22 @@ const STAGES = [
   ['Перепроверка', 'Сверяем цифры с источниками'],
   ['Готово', 'Разбор готов']
 ];
-const stageOf = (t) => ({ context: 0, plan: 1, tool: 2, check: 2, llm: 3, verify: 4, critic: 4, repair: 4, final: 5 })[t];
-const txt = (x) => (typeof x === 'string' ? x : x && (x.text || x.title || x.name || x.question || x.gap) || '');
+const stageOf = (t) => ({ context: 0, plan: 1, tool: 2, check: 2, llm: 3, verify: 4, draft: 4, critic: 4, repair: 4, final: 5 })[t];
+const INLINE_REF_RX = /[ \t]*\[(?:\s*(?:news|bank|feat|data|web|user):[^\]\s,;]+(?:\s*[,;]\s*)?)+\]/g;
+const cleanRefs = (s) => {
+  const raw = String(s ?? '');
+  if (!raw.includes('[')) return raw;
+  return raw
+    .replace(INLINE_REF_RX, ' ')
+    .replace(/[ \t]*\(\s*\)/g, '')
+    .replace(/([(\[«])[ \t]+/g, '$1')
+    .replace(/[ \t]+([.,;:!?)\]])/g, '$1')
+    .replace(/[ \t]{2,}/g, ' ')
+    .trim();
+};
+const txt = (x) => cleanRefs(typeof x === 'string' ? x : x && (x.text || x.title || x.name || x.question || x.gap) || '');
 const arr = (x) => (Array.isArray(x) ? x : x ? [x] : []);
-const brief = (v) => (v == null ? '' : typeof v === 'string' ? v : Array.isArray(v) ? v.map(brief).filter(Boolean).join(', ') : typeof v === 'object' ? Object.entries(v).map(([k, x]) => `${k}: ${brief(x)}`).join('; ') : String(v));
+const brief = (v) => (v == null ? '' : typeof v === 'string' ? cleanRefs(v) : Array.isArray(v) ? v.map(brief).filter(Boolean).join(', ') : typeof v === 'object' ? Object.entries(v).map(([k, x]) => `${k}: ${brief(x)}`).join('; ') : String(v));
 const CRIT_T = {
   grounding: 'опора на источники', personalization: 'персонализация', depth: 'глубина',
   attribution: 'атрибуция', source_fidelity: 'точность смысла источников', no_overclaim: 'без переноса роста рынка'
@@ -73,7 +85,7 @@ function stageLine(id) {
   if (!R || !el) return;
   const x = STAGES[+(box.dataset.cur || 0)][1];
   el.textContent = R.result ? 'Разбор готов' : R.error || R.held ? ''
-    : Date.now() - (R.t0 || Date.now()) > 60000 ? `${x}. Это дольше обычного, разбор продолжается` : `${x}. Обычно это занимает до минуты`;
+    : Date.now() - (R.t0 || Date.now()) > 35000 ? `${x}. Это дольше обычного, разбор продолжается` : `${x}. Обычно это занимает 15–20 секунд`;
 }
 function runTimer(id) {
   clearInterval(insTimer);
@@ -117,7 +129,7 @@ const RULE_FAIL = {
   opportunity_conditions: 'не для всех возможностей указаны условия реализации', user_clarifications_used: 'не все уточнения пользователя учтены в тексте'
 };
 
-function docHTML(r) {
+function docHTML(r, checking = false) {
   SRC = r.sources || {};
   const w = r.what_happened || {}, bv = r.bank_view || {}, it = byId(insId);
   const rules = arr(r.rules);
@@ -131,16 +143,21 @@ function docHTML(r) {
   const extraIds = ids.filter((id) => SRC[id] && SRC[id].cited === false);
   const lead = txt(r.why_it_matters), src = it && safeUrl(it.url);
   const quiet = !areas.length && !acts.length, bankEmpty = !bv.summary && !pts.length, failed = rules.filter((x) => !x.ok);
-  const needsReview = r.readiness === 'needs_review';
+  const isChecking = checking || r.preliminary || r.readiness === 'checking';
+  const needsReview = !isChecking && r.readiness === 'needs_review';
   const reviewReasons = arr(r.readiness_reasons).map(txt).filter(Boolean);
   const disclaimer = r.disclaimer || 'Выводы сформированы AI Альфи на основе новостей и данных компании и не являются официальной позицией Альфа-Банка.';
   const sign = (im) => (SIGN[im] ? `<i class="b-sign ${SIGN[im][0]}" aria-hidden="true">${SIGN[im][1]}</i>` : '');
   const meta = (parts) => { const p = parts.filter(Boolean); return p.length ? `<span class="b-meta">${p.join(' · ')}</span>` : ''; };
   const list = (xs, f) => `<ul class="b-list">${xs.map((x) => `<li>${f(x)}</li>`).join('')}</ul>`;
-  const titled = (x) => `${x.title ? `<b>${esc(x.title)}.</b> ` : ''}${esc(x.text || '')}`;
+  const titled = (x) => `${x.title ? `<b>${esc(cleanRefs(x.title))}.</b> ` : ''}${esc(cleanRefs(x.text || ''))}`;
   const row = (id, title, n, body, open = false) => (body ? `<details class="b-row" id="${id}"${open ? ' open' : ''}><summary><span>${title}</span>${n ? `<span class="b-row__n">${n}</span>` : ''}</summary><div class="b-row__in">${body}</div></details>` : '');
   const sec = (title, body, cls = '') => `<section class="b-sec b-part ${cls}">${title ? `<h4 class="b-h">${title}</h4>` : ''}${body}</section>`;
 
+  const checkBox = isChecking ? `<div class="b-checking" role="status">
+      <span class="f-spin" aria-hidden="true"></span>
+      <span>Независимая проверка источников и цифр…</span>
+    </div>` : '';
   const warnBox = needsReview ? `<div class="b-warn" role="alert">
       <p class="b-warn__t">Разбор требует проверки</p>
       ${reviewReasons.length ? `<ul class="b-warn__l">${reviewReasons.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : '<p class="b-warn__x">В разборе остались неподтверждённые данные или противоречия между источниками.</p>'}
@@ -148,8 +165,8 @@ function docHTML(r) {
 
   const cover = `<header class="b-cover b-part">
       <p class="b-kind">${quiet ? '' : sign(KIND_IMPACT[r.kind])}${quiet ? 'К сведению' : KIND[r.kind] || 'К сведению'}${needsReview ? '<span class="b-badge-warn">Требует проверки</span>' : ''}${made ? `<span class="b-kind__at"><span>Собран </span>${esc(made)}</span>` : ''}</p>
-      <h3 class="b-title">${esc(r.headline || (it && (it.headline || it.title)) || 'Разбор события')}</h3>
-      ${warnBox}
+      <h3 class="b-title">${esc(cleanRefs(r.headline || (it && (it.headline || it.title)) || 'Разбор события'))}</h3>
+      ${checkBox}${warnBox}
       ${lead ? `<p class="b-lead" data-clamp>${esc(tidy(lead))}</p>` : ''}
       <p class="b-disc" role="note"><b>Вывод AI Альфи:</b> ${esc(disclaimer)}</p>
       ${ids.length || src ? `<p class="b-trust">
@@ -160,19 +177,19 @@ function docHTML(r) {
     </header>`;
 
   const map = !areas.length ? '' : sec('Где это заденет компанию', `<div class="b-map">${areas.map((a) => {
-    const im = areaImpact(a), why = a.effect || a.text || '';
+    const im = areaImpact(a), why = cleanRefs(a.effect || a.text || '');
     const head = `${sign(im) || '<i class="b-sign" aria-hidden="true"></i>'}<span class="b-map__l">${esc(a.label || a.area)}</span><span class="b-map__v">${IMPACT_T[im] || ''}</span>`;
     return why ? `<details class="b-map__i"><summary>${head}</summary><p>${esc(why)}</p></details>` : `<div class="b-map__i"><div class="b-map__s">${head}</div></div>`;
   }).join('')}</div>`);
 
   const act = sec('Что делать <span class="b-tag-ai">Вывод AI</span>', acts.length
-    ? `<ol class="b-acts">${acts.map((x) => `<li><p class="b-acts__when${x.urgency === 'now' ? ' is-now' : ''}">${esc(URG[x.urgency] || x.urgency || '')}</p><div><p class="b-acts__t">${esc(x.title || x.text || '')}</p>${x.title && x.text ? `<p class="b-acts__x">${esc(x.text)}</p>` : ''}${meta([x.owner && esc(x.owner), x.product && `продукт банка: ${esc(x.product)}`])}</div></li>`).join('')}</ol>`
+    ? `<ol class="b-acts">${acts.map((x) => `<li><p class="b-acts__when${x.urgency === 'now' ? ' is-now' : ''}">${esc(URG[x.urgency] || x.urgency || '')}</p><div><p class="b-acts__t">${esc(cleanRefs(x.title || x.text || ''))}</p>${x.title && x.text ? `<p class="b-acts__x">${esc(cleanRefs(x.text))}</p>` : ''}${meta([x.owner && esc(x.owner), x.product && `продукт банка: ${esc(x.product)}`])}</div></li>`).join('')}</ol>`
     : '<p class="b-text b-text--muted">Срочных действий не нужно, достаточно следить за ситуацией</p>');
 
   const bank = bankEmpty && quiet ? '' : sec('', `<div class="b-bank">
       <h4 class="b-h"><svg class="ic" aria-hidden="true"><use href="#i-bank"/></svg>Позиция Альфа-Банка</h4>
-      ${bv.summary ? `<p class="b-text">${esc(bv.summary)}</p>` : ''}
-      ${pts.length ? list(pts, (x) => `${esc(x.text)}${x.support != null && x.support < 0.3 ? meta(['пересказ, дословной цитаты в отчёте банка нет']) : ''}`) : ''}
+      ${bv.summary ? `<p class="b-text">${esc(cleanRefs(bv.summary))}</p>` : ''}
+      ${pts.length ? list(pts, (x) => `${esc(cleanRefs(x.text))}${x.support != null && x.support < 0.3 ? meta(['пересказ, дословной цитаты в отчёте банка нет']) : ''}`) : ''}
       ${!bv.summary && !pts.length ? '<p class="b-text b-text--muted">В аналитике банка по этой теме прямых материалов нет</p>' : ''}
       ${bv.summary || pts.length ? `<p class="b-bank__f">Официальная аналитика банка, отдельно от выводов AI Альфи${bankN ? ` · <button type="button" data-open="b-src">${bankN} ${plural(bankN, 'материал', 'материала', 'материалов')}</button>` : ''}</p>` : ''}
     </div>`);
@@ -275,21 +292,21 @@ function docHTML(r) {
 
   const sources = renderSrcGroup(citedIds) + (extraIds.length ? `<div class="b-srcextra"><p class="b-sub-ext">Дополнительные проверенные источники</p>${renderSrcGroup(extraIds)}</div>` : '');
   const what = facts.length
-    ? list(facts, (f) => `${esc(f.text || '')}${STATUS[f.status] ? meta([STATUS[f.status]]) : ''}`)
-    : w.summary ? `<p class="b-text">${esc(w.summary)}</p>` : '';
+    ? list(facts, (f) => `${esc(cleanRefs(f.text || ''))}${STATUS[f.status] ? meta([STATUS[f.status]]) : ''}`)
+    : w.summary ? `<p class="b-text">${esc(cleanRefs(w.summary))}</p>` : '';
   const rows = [
     row('b-facts', 'Факты из источников', facts.length, what && what + (w.timing ? `<p class="b-note">Сроки: ${esc(brief(w.timing).replace(/^[А-ЯЁ](?=[а-яё])/, (c) => c.toLowerCase()))}</p>` : '')),
-    row('b-risks', 'Риски (вывод AI)', risks.length, risks.length && list(risks, (x) => `${titled(x)}${meta([x.probability && `вероятность ${PROB[x.probability] || esc(x.probability)}`, x.horizon && esc(tidy(x.horizon))])}`)),
-    row('b-opps', 'Возможности и условия (вывод AI)', opps.length, opps.length && list(opps, (x) => `${titled(x)}${x.conditions ? `<p class="b-cond"><b>Условия реализации:</b> ${esc(x.conditions)}</p>` : ''}${meta([x.horizon && esc(tidy(x.horizon))])}`)),
-    row('b-scen', 'Сценарии (вывод AI)', scen.length, scen.length && list(scen, (x) => `<b>${esc(cap(x.name || x.title))}.</b> ${esc(x.text || '')}${x.trigger ? meta([`Признак: ${esc(x.trigger)}`]) : ''}`)),
+    row('b-risks', 'Риски (вывод AI)', risks.length, risks.length && list(risks, (x) => `${titled(x)}${meta([x.probability && `вероятность ${PROB[x.probability] || esc(x.probability)}`, x.horizon && esc(tidy(cleanRefs(x.horizon)))])}`)),
+    row('b-opps', 'Возможности и условия (вывод AI)', opps.length, opps.length && list(opps, (x) => `${titled(x)}${x.conditions ? `<p class="b-cond"><b>Условия реализации:</b> ${esc(cleanRefs(x.conditions))}</p>` : ''}${meta([x.horizon && esc(tidy(cleanRefs(x.horizon)))])}`)),
+    row('b-scen', 'Сценарии (вывод AI)', scen.length, scen.length && list(scen, (x) => `<b>${esc(cap(cleanRefs(x.name || x.title)))}.</b> ${esc(cleanRefs(x.text || ''))}${x.trigger ? meta([`Признак: ${esc(cleanRefs(x.trigger))}`]) : ''}`)),
     row('b-ask', 'Что уточнить и пробелы данных', qs.length, qs.length && list(qs, (q) => esc(q))),
     row('b-src', 'Источники', ids.length, sources),
-    row('b-checks', 'Проверка разбора', '', rules.length && (failed.length || needsReview
-      ? `<p class="b-text">Перед решением перепроверьте:</p><ul class="b-checks">${failed.map((x) => `<li class="is-no"><i aria-hidden="true">!</i><span>${cap(esc(RULE_FAIL[x.id] || RULE_T[x.id] || x.name))}</span></li>`).join('')}${arr(r.contradictions).map((c) => `<li class="is-no"><i aria-hidden="true">!</i><span>Противоречие: ${esc(c)}</span></li>`).join('')}</ul>`
+    row('b-checks', 'Проверка разбора', '', !isChecking && rules.length && (failed.length || needsReview
+      ? `<p class="b-text">Перед решением перепроверьте:</p><ul class="b-checks">${failed.map((x) => `<li class="is-no"><i aria-hidden="true">!</i><span>${cap(esc(RULE_FAIL[x.id] || RULE_T[x.id] || x.name))}</span></li>`).join('')}${arr(r.contradictions).map((c) => `<li class="is-no"><i aria-hidden="true">!</i><span>Противоречие: ${esc(cleanRefs(c))}</span></li>`).join('')}</ul>`
       : '<p class="b-text">Ссылки, цифры, условия и позиция банка сверены с источниками.</p>'), needsReview)
   ].join('');
 
-  const clarifyBox = `<form class="b-clar b-part" data-clar-form>
+  const clarifyBox = isChecking ? '' : `<form class="b-clar b-part" data-clar-form>
       <p class="b-clar__h">Уточнить контекст вашей компании</p>
       ${clars.length ? `<ul class="b-clar__list">${clars.map((c) => `<li>${esc(c.text)}</li>`).join('')}</ul>` : ''}
       <div class="b-clar__row">
@@ -299,18 +316,22 @@ function docHTML(r) {
     </form>`;
 
   return `<article class="b-doc">${cover}${act}${map}${bank}${rows ? sec('Подробнее', `<div class="b-rows">${rows}</div>`) : ''}${clarifyBox}
-    <div class="b-rate b-part" data-rate-box><span>Разбор полезен?</span><button class="btn btn--secondary" type="button" data-rate="5">Да</button><button class="btn btn--secondary" type="button" data-rate="1">Нет</button></div></article>`;
+    ${isChecking ? '' : '<div class="b-rate b-part" data-rate-box><span>Разбор полезен?</span><button class="btn btn--secondary" type="button" data-rate="5">Да</button><button class="btn btn--secondary" type="button" data-rate="1">Нет</button></div>'}</article>`;
 }
 function footHTML() {
   return `<button class="btn btn--dark" type="button" data-ins-chat>Задать вопрос по разбору</button>
     <button class="btn btn--ghost" type="button" data-ins-redo aria-label="Обновить разбор"><svg class="ic ic--sm"><use href="#i-refresh"/></svg><span class="r-foot__t">Обновить разбор</span></button>`;
 }
-function showDoc(id, animate) {
+function showDoc(id, animate, preserveScroll = false, overrideDoc = null) {
   const R = S.runs[id];
+  const doc = overrideDoc || R.result;
+  const checking = !!overrideDoc || doc.preliminary || doc.readiness === 'checking';
+  const keepScroll = preserveScroll ? insBody.scrollTop : 0;
   hidePop();
-  insBody.innerHTML = docHTML(R.result);
-  insBody.scrollTop = 0;
-  insFoot.hidden = false; insFoot.innerHTML = footHTML();
+  insBody.innerHTML = docHTML(doc, checking);
+  insBody.scrollTop = keepScroll;
+  insFoot.hidden = checking;
+  if (!checking) insFoot.innerHTML = footHTML();
   requestAnimationFrame(() => $$('[data-clamp]', insBody).forEach((p) => {
     if (p.scrollHeight > p.clientHeight + 4 && !(p.nextElementSibling && p.nextElementSibling.matches('.b-clamp'))) { const b = document.createElement('button'); b.type = 'button'; b.className = 'b-clamp'; b.textContent = 'Читать полностью'; b.onclick = () => { p.removeAttribute('data-clamp'); b.remove(); }; p.after(b); }
   }));
@@ -318,7 +339,7 @@ function showDoc(id, animate) {
   // заголовок разбора переезжает в шапку, когда уходит за верхний край
   if (spy) spy.disconnect();
   ins.classList.remove('is-scrolled');
-  $('#aInsTitle').textContent = cut(R.result.headline || $('#aInsTitle').textContent, 140);
+  $('#aInsTitle').textContent = cut(cleanRefs(doc.headline) || $('#aInsTitle').textContent, 140);
   const h = insBody.querySelector('.b-title');
   if (h) { spy = new IntersectionObserver(([e]) => ins.classList.toggle('is-scrolled', !e.isIntersecting), { root: insBody }); spy.observe(h); }
 }
@@ -355,10 +376,18 @@ function paintRun(id) {
   const R = S.runs[id]; if (!R) return;
   if (R.result && R.done) {
     if (insBody.dataset.view !== 'doc:' + id) {
-      const was = insBody.dataset.view === 'run:' + id;
+      const wasRun = insBody.dataset.view === 'run:' + id;
+      const wasDraft = insBody.dataset.view === 'draft:' + id;
       insBody.dataset.view = 'doc:' + id;
-      showDoc(id, true);
-      if (was) toast(R.result.readiness === 'needs_review' ? 'Разбор требует проверки' : 'Разбор готов');
+      showDoc(id, !wasDraft, wasDraft);
+      if (wasRun || wasDraft) toast(R.result.readiness === 'needs_review' ? 'Разбор требует проверки' : 'Разбор готов');
+    }
+    return;
+  }
+  if (R.draft && !R.error && !R.held) {
+    if (insBody.dataset.view !== 'draft:' + id) {
+      insBody.dataset.view = 'draft:' + id;
+      showDoc(id, true, false, R.draft);
     }
     return;
   }
@@ -366,11 +395,12 @@ function paintRun(id) {
   runUpdate(id);
 }
 function startRun(id, force) {
-  const R = S.runs[id] = { steps: [], result: null, error: '', held: false, done: false, t0: Date.now() };
+  const R = S.runs[id] = { steps: [], draft: null, result: null, error: '', held: false, done: false, t0: Date.now() };
   const h = API.stream(`/api/insight/${encodeURIComponent(id)}/stream${force ? '?force=true' : ''}`, { onEvent: (type, ev) => {
     if (S.runs[id] !== R || type === 'start' || type === 'end') return;
-    if (type === 'final') { const d = ev.data || {}; if (d.result) R.result = d.result; else R.held = true; }
-    else if (type === 'error') R.error = (ev.data && ev.data.message) || ev.title;
+    if (type === 'draft') { const d = ev.data || {}; if (d.result && !R.result) R.draft = d.result; }
+    else if (type === 'final') { const d = ev.data || {}; if (d.result) { R.result = d.result; R.draft = null; } else R.held = true; }
+    else if (type === 'error' || type === 'failure') R.error = (ev.data && ev.data.message) || ev.title;
     R.steps.push(ev);
     paintRun(id);
   } });
@@ -385,8 +415,9 @@ function startRun(id, force) {
         renderFeed(true);
       }
     }
-    // небольшая пауза, чтобы было видно, что все этапы закрылись
-    setTimeout(() => { if (S.runs[id] === R) paintRun(id); }, R.result && !reduce ? 650 : 0);
+    // небольшая пауза, только если пользователь ещё на прогресс-баре; с черновика обновляем сразу
+    const delay = R.result && !reduce && insBody.dataset.view === 'run:' + id ? 650 : 0;
+    setTimeout(() => { if (S.runs[id] === R) paintRun(id); }, delay);
     if (insId === id) runUpdate(id);
   });
 }

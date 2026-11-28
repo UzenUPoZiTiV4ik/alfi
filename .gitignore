@@ -1,6 +1,9 @@
-# Секреты
+# Секреты и локальные шпаргалки
 .env
 server/.env
+docker-compose.override.yml
+security.md
+docs/security.md
 
 # Данные кейса: у каждого свои, в репозиторий не входят
 server/data/raw/*

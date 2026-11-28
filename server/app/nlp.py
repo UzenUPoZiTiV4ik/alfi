@@ -111,7 +111,11 @@ def verify_quote(page_text: str, quote: str, threshold: float = 0.8) -> tuple[bo
     return s >= threshold, round(s, 3)
 
 
-_DATE_CLEAN_RX = re.compile(r"\b(?:\d{1,2}\.\d{1,2}\.(?:19|20)\d{2}|(?:19|20)\d{2}-\d{2}-\d{2})\b")
+_DATE_CLEAN_RX = re.compile(
+    r"\b(?:\d{1,2}\.\d{1,2}\.(?:19|20)\d{2}|(?:19|20)\d{2}-\d{2}-\d{2})\b"
+    r"|\b(?:от|до|с|по|к|на)\s+(?:0?[1-9]|[12]\d|3[01])\.(?:0[1-9]|1[0-2])(?![\d]|\.\d|\s*(?:%|п\.?\s*п|б\.?\s*п|млрд|млн|трлн|тыс|₽|руб|\$|долл))\b",
+    re.IGNORECASE,
+)
 NUM_RX = re.compile(r"(?<![\w.])(\d+(?:[.,]\d+)?)\s*(%|п\.?\s*п\.?|б\.?\s*п\.?|млрд|млн|трлн|тыс|₽|руб|\$|долл)?", re.IGNORECASE)
 
 

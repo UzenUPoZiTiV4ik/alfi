@@ -236,3 +236,164 @@ def test_http_layer_separated_from_db_ingest_and_feedback_rules():
     # Доменные модули реально существуют и работают
     assert feedback.FEEDBACK_DELTA["useful"] > 0
     assert callable(ingest.startup) and callable(ingest.submit_user_news)
+
+
+def test_feed_places_urgent_risks_and_urgent_items_first(article):
+    # Обычная новость с более высоким базовым скором (зерно + ставка + закон, materiality=4 -> urgency=2)
+    n_high_normal = article(
+        "normal-high",
+        title="Обсуждение новых правил рынка зерна и экспорта пшеницы",
+        extract={"business": True, "scope": "sector", "event_type": "закон", "sectors": ["agro"],
+                 "factors": [{"id": "agro", "strength": 3}, {"id": "trade", "strength": 3}], "materiality": 4},
+    )
+    # Срочная возможность (urgency=3, kind=chance) с более низким базовым скором
+    n_urg_chance = article(
+        "urg-chance",
+        title="Субсидии на перевозку зерна расширят с завтрашнего дня",
+        extract={"business": True, "scope": "sector", "event_type": "прогноз", "sectors": ["agro"],
+                 "factors": [{"id": "agro", "strength": 1}], "materiality": 2},
+    )
+    # Срочный риск (urgency=3, kind=risk) с более низким базовым скором
+    n_urg_risk = article(
+        "urg-risk",
+        title="Введены ограничения на отгрузки зерна через порты",
+        extract={"business": True, "scope": "sector", "event_type": "инцидент", "sectors": ["agro"],
+                 "factors": [{"id": "agro", "strength": 1}], "materiality": 2},
+    )
+    # Публичная нерелевантная новость скрывается из ленты, а своя (user_uid) остаётся в самом низу
+    n_irrel_pub = article(
+        "irrel-pub",
+        title="Запрет на вывоз гречихи в соседнем регионе",
+        extract={"business": True, "scope": "sector", "event_type": "закон", "sectors": ["agro"],
+                 "factors": [{"id": "agro", "strength": 3}], "materiality": 4},
+    )
+    n_irrel_own = article(
+        "irrel-own",
+        owner="AAA",
+        title="Моя заметка для проверки",
+        extract={"business": True, "scope": "sector", "event_type": "другое", "sectors": ["agro"],
+                 "factors": [{"id": "agro", "strength": 2}], "materiality": 2},
+    )
+    key = ranking.pkey("AAA", "cfo")
+    now_iso = datetime.now(timezone.utc).isoformat()
+    triages = [
+        (n_high_normal, {"i": 1, "headline": "Новые правила зерна", "why": "Отрасль", "kind": "risk", "urgency": 2, "relevant": True}),
+        (n_urg_chance, {"i": 2, "headline": "Срочные субсидии", "why": "Отрасль", "kind": "chance", "urgency": 3, "relevant": True}),
+        (n_urg_risk, {"i": 3, "headline": "Срочные ограничения портов", "why": "Отрасль", "kind": "risk", "urgency": 3, "relevant": True}),
+        (n_irrel_pub, {"i": 4, "headline": "Не касается компании", "why": "Другой профиль", "kind": "risk", "urgency": 3, "relevant": False}),
+        (n_irrel_own, {"i": 5, "headline": "Своя нерелевантная", "why": "Другой профиль", "kind": "risk", "urgency": 3, "relevant": False}),
+    ]
+    for nid, data in triages:
+        db.ex("INSERT OR REPLACE INTO triage(key,news_id,data_json,created) VALUES(?,?,?,?)", (key, nid, db.j(data), now_iso))
+
+    items = ranking.feed("AAA", "cfo", triage_on=False)["items"]
+    ids = [it["id"] for it in items]
+    assert n_irrel_pub not in ids
+    assert ids == [n_urg_risk, n_urg_chance, n_high_normal, n_irrel_own]
+    assert all(0 <= it["relevance"] <= 99 for it in items)
+
+
+def test_insight_strips_inline_source_tags_and_preserves_sources(article):
+    raw = {
+        "headline": "Экспорт зерна под риском [feat:sector]",
+        "kind": "risk",
+        "what_happened": {"summary": "Введён запрет [news:n1].", "facts": [{"text": "Факт по гречихе [news:n1].", "sources": []}]},
+        "why_it_matters": {
+            "text": "Компания торгует зерном в ОАЭ и Индию [feat:okved][feat:fts], концентрация (82%) [data:customers], а поставщики (14%) [data:suppliers] — риск в сбыте.",
+            "sources": [],
+        },
+        "risks": [{"title": "Сбыт [data:customers]", "text": "Зависимость от покупателя ([data:customers]).", "sources": []}],
+        "bank_view": {"summary": "Ставка 14% [bank:b1].", "points": [{"text": "Оценка банка [bank:b1].", "sources": []}]},
+    }
+    res = agent.normalize(raw)
+    assert "[" not in res["headline"]
+    assert res["why_it_matters"]["text"] == (
+        "Компания торгует зерном в ОАЭ и Индию, концентрация (82%), а поставщики (14%) — риск в сбыте."
+    )
+    assert set(res["why_it_matters"]["sources"]) == {"feat:okved", "feat:fts", "data:customers", "data:suppliers"}
+    assert res["risks"][0]["title"] == "Сбыт"
+    assert res["risks"][0]["text"] == "Зависимость от покупателя."
+    assert res["risks"][0]["sources"] == ["data:customers"]
+    assert res["bank_view"]["summary"] == "Ставка 14%."
+    assert res["bank_view"]["points"][0]["text"] == "Оценка банка."
+    assert res["bank_view"]["points"][0]["sources"] == ["bank:b1"]
+
+    # Старые закэшированные разборы из БД тоже отдаются без [feat:...]/[data:...]
+    nid = article("cached-inline", title="Тест кэша")
+    db.ex(
+        "INSERT INTO insights(key,news_id,run_id,result_json,confidence,created,content_hash,readiness,clarification_hash) VALUES(?,?,?,?,?,?,?,?,?)",
+        ("AAA|cfo", nid, "r_in", db.j({"headline": "Тест", "why_it_matters": {"text": "Выручка [feat:revenue], долг [data:customers].", "sources": ["feat:revenue"]}}), 0.8, "2026-10-26", "", "ready", ""),
+    )
+    loaded = agent.cached("AAA", "cfo", nid)
+    assert loaded["why_it_matters"]["text"] == "Выручка, долг."
+
+
+def test_critic_sees_full_news_and_full_draft_and_emits_early_draft(article, monkeypatch):
+    # Длинная новость (>3000 символов): важный факт в самом конце не должен обрезаться ни для synth, ни для критика
+    tail_fact = "Критическая сумма контракта 845 млн ₽ и ставка 16,5% вступают в силу с 18.12."
+    long_text = ("Подробный обзор рынка зерна и логистики портов. " * 65) + tail_fact
+    nid = article("long-news", title="Экспорт зерна и портовые квоты")
+    db.ex("UPDATE news SET text=? WHERE id=?", (long_text, nid))
+
+    # Проверка nlp.numbers: короткая дата «на 18.12» пропускается, а процент «18.12%» остаётся числом
+    assert nlp.numbers("Заседание назначено на 18.12, прогноз ставки 14,5%") == ["14.5"]
+    assert nlp.numbers("Рост составил на 18.12% за год") == ["18.12"]
+
+    # Проверка _source_body и _src_digest: хвост новости и длинная цитата банка не обрезаются
+    pool = agent.Pool()
+    pool.add([
+        {"id": f"news:{nid}", "kind": "news", "title": "Экспорт", "text": long_text},
+        {"id": "bank:b1", "kind": "bank", "title": "Ключевая ставка ЦБ (2026-09-11)",
+         "text": ("Анализ ДКП банка. " * 38) + " Цитата: «Ключевая ставка 14,0% до конца года»", "quote": "Ключевая ставка 14,0% до конца года"},
+    ])
+    digest = agent._src_digest(pool, {f"news:{nid}", "bank:b1"}, main_id=f"news:{nid}")
+    assert "845 млн ₽" in digest
+    assert "Ключевая ставка 14,0% до конца года" in digest
+    assert digest.count("Ключевая ставка 14,0% до конца года") == 1  # цитата не дублируется
+
+    # Проверяем, что run_insight отдаёт событие draft до критика и не вызывает повторного критика при пустом repair
+    monkeypatch.setattr(config, "LLM_API_KEY", "test")
+    monkeypatch.setattr(config, "INSIGHT_DEMO", "0")
+    monkeypatch.setattr(agent.llm, "reachable", lambda *a, **k: True)
+    monkeypatch.setattr(agent.llm, "budget_state", lambda: {"spent_rub": 0, "soft_rub": 120, "hard_rub": 450, "reserved_rub": 0, "deep_allowed": True})
+
+    seen_critic_bodies = []
+    critic_calls = 0
+
+    def fake_chat_json(msgs, **kw):
+        nonlocal critic_calls
+        purpose = kw.get("purpose")
+        if purpose == "plan":
+            return {"goal": "проверить", "steps": []}, {"model": "m", "cost": 0.01, "usage": {}}
+        if purpose == "synth":
+            return {
+                "headline": "Квоты на зерно", "kind": "risk",
+                "what_happened": {"summary": "Обзор.", "facts": [{"text": "Контракт 845 млн ₽.", "sources": [f"news:{nid}"]}]},
+                "why_it_matters": {"text": "Компания торгует зерном в регионе.", "sources": ["feat:sector", "feat:region", f"news:{nid}"]},
+                "affected_areas": [
+                    {"area": "revenue", "impact": "negative", "effect": "Снижение выручки", "sources": [f"news:{nid}"]},
+                    {"area": "supply", "impact": "negative", "effect": "Задержки отгрузок", "sources": [f"news:{nid}"]},
+                ],
+                "risks": [{"title": "Риск", "text": "Контракт 845 млн ₽ под риском.", "sources": [f"news:{nid}"]}],
+                "opportunities": [], "bank_view": {"summary": "", "points": [], "coverage": "none"},
+                "scenarios": [{"name": "базовый", "text": "Умеренно.", "trigger": "решение", "sources": [f"news:{nid}"]}],
+                "actions": [{"title": "Проверить отгрузки", "text": "Сверить контракт " + ("детали " * 1200), "urgency": "now", "sources": [f"news:{nid}"]}],
+                "questions": ["Вопрос в самом конце JSON?"], "data_gaps": [], "confidence": 0.85,
+            }, {"model": "m", "cost": 0.04, "ms": 100, "usage": {}}
+        if purpose == "critic":
+            critic_calls += 1
+            seen_critic_bodies.append(msgs[1]["content"])
+            return {"verdict": "ok", "scores": {"grounding": 0.95, "personalization": 0.9, "depth": 0.9, "attribution": 0.9, "source_fidelity": 0.95, "no_overclaim": 0.95},
+                    "issues": [], "contradictions": [], "missing_data": []}, {"model": "c", "cost": 0.01}
+        return {"patch": {}, "changed": []}, {"model": "m", "cost": 0.01}
+
+    monkeypatch.setattr(agent.llm, "chat_json", fake_chat_json)
+    run = agent.Run("insight", "AAA", "cfo", nid)
+    agent.run_insight(run, force=True)
+
+    assert critic_calls == 1
+    assert "845 млн ₽" in seen_critic_bodies[0]
+    assert "Вопрос в самом конце JSON?" in seen_critic_bodies[0]  # длинный JSON (>8500 chars) не обрезался на 7500!
+    step_types = [s["type"] for s in db.q("SELECT type FROM run_steps WHERE run_id=? ORDER BY seq", (run.id,))]
+    assert "draft" in step_types
+    assert step_types.index("draft") < step_types.index("critic") < step_types.index("final")

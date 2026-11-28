@@ -88,11 +88,12 @@ function sampleFor(c) {
   return it ? `${it.headline || it.title}. ${it.action && !/^(Разобрать|Не требуется)/i.test(it.action) ? it.action : 'Разберу, что это меняет для компании'}` : '';
 }
 function buildTopics() {
-  TOPICS = (S.team.available || []).map((c) => ({ id: c.id, name: c.name, watch: c.watch, fur: (c.fur || '#7A3FE0').toUpperCase(), why: c.why, factors: c.factors, sample: sampleFor(c) }));
+  const safeHex = (v) => (/^#[0-9A-Fa-f]{6}$/.test(String(v || '')) ? String(v).toUpperCase() : '#7A3FE0');
+  TOPICS = (S.team.available || []).map((c) => ({ id: c.id, name: c.name, watch: c.watch, fur: safeHex(c.fur), why: c.why, factors: c.factors, sample: sampleFor(c) }));
   TOPICS.push({ id: 'own', name: 'Своя тема', watch: 'Опишите своими словами', fur: '#EF3124', own: true });
   $('#aNewTopicsSub').textContent = TOPICS.length > 1 ? 'Темы подобраны по данным вашей компании. Можно описать и свою.' : 'Опишите тему своими словами: Альфи подберёт под неё новости.';
   $('#aNewTopics').innerHTML = TOPICS.map((t) => `
-    <label class="a-topic${t.own ? ' a-topic--own' : ''}" style="--c:${t.fur}">
+    <label class="a-topic${t.own ? ' a-topic--own' : ''}" style="--c:${esc(t.fur)}">
       <input class="visually-hidden" type="radio" name="aTopic" value="${esc(t.id)}">
       <span class="a-topic__dot" aria-hidden="true">${t.own ? '<svg class="ic"><use href="#i-plus"/></svg>' : ''}</span>
       <span class="a-topic__n">${esc(t.name)}</span>

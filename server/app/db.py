@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 import threading
 import weakref
@@ -129,11 +130,18 @@ class _ThreadConnection:
 
     def __init__(self):
         config.DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+        created = not config.DB_PATH.exists()
         connection = sqlite3.connect(config.DB_PATH, timeout=30, check_same_thread=False)
+        if created:
+            try:
+                os.chmod(config.DB_PATH, 0o600)
+            except OSError:
+                pass
         weakref.finalize(self, connection.close)
         connection.row_factory = sqlite3.Row
         connection.execute("PRAGMA journal_mode=WAL")
         connection.execute("PRAGMA synchronous=NORMAL")
+        connection.execute("PRAGMA foreign_keys=ON")
         connection.execute("PRAGMA busy_timeout=30000")
         self.connection = connection
 
@@ -243,13 +251,21 @@ def news_visibility_clause(uid: str | None, alias: str = "") -> tuple[str, tuple
     return f"(COALESCE({owner},'') IN ('', ?))", (uid or "",)
 
 
+def public_news_clause(alias: str = "") -> str:
+    """SQL-предикат для общего пула новостей (без пользовательских записей)."""
+    if alias and not alias.isidentifier():
+        raise ValueError("Недопустимый псевдоним таблицы news")
+    owner = (alias + "." if alias else "") + "user_uid"
+    return f"COALESCE({owner},'')=''"
+
+
 def ping() -> bool:
     return bool(q1("SELECT 1 AS ready"))
 
 
 def counts() -> dict[str, int]:
     return {
-        "news": q1("SELECT COUNT(*) n FROM news")["n"],
+        "news": q1(f"SELECT COUNT(*) n FROM news WHERE {public_news_clause()}")["n"],
         "companies": q1("SELECT COUNT(*) n FROM companies")["n"],
         "kb_chunks": q1("SELECT COUNT(*) n FROM kb_chunks")["n"],
     }

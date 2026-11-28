@@ -19,6 +19,9 @@ dev = [
     { name = "pytest" },
     { name = "python-docx" },
 ]
+ocr = [
+    { name = "pymupdf" },
+]
 
 [package.metadata]
 requires-dist = [
@@ -34,6 +37,7 @@ dev = [
     { name = "pytest", specifier = "==9.1.1" },
     { name = "python-docx", specifier = "==1.2.0" },
 ]
+ocr = [{ name = "pymupdf", specifier = "==2.0" }]
 
 [[package]]
 name = "annotated-doc"

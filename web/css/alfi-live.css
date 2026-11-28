@@ -1056,6 +1056,8 @@ a.b-trust__i .ic { width: 13px; height: 13px; color: var(--muted); }
 
 /* Разделение выводов AI / позиции банка, статус «Требует проверки», условия возможностей и уточнения */
 .b-badge-warn { display: inline-flex; align-items: center; margin-left: 8px; padding: 2px 8px; border-radius: 999px; background: #FFF4E5; color: #9A5500; font-size: 12px; font-weight: 700; }
+.b-checking { display: flex; align-items: center; gap: 10px; margin-top: 14px; padding: 11px 14px; border-radius: 14px; background: var(--ai-tint); color: var(--ai-ink); font-size: 13.5px; font-weight: 600; line-height: 1.4; }
+.b-checking .f-spin { flex: none; }
 .b-warn { margin-top: 14px; padding: 14px 16px; border-radius: 16px; background: #FFF5E8; border: 1px solid #F4CF96; color: #6B3C00; }
 .b-warn__t { margin: 0 0 6px; font-size: 14px; font-weight: 750; color: #8A4A00; }
 .b-warn__x { margin: 0; font-size: 13.5px; line-height: 1.45; }

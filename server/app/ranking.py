@@ -298,6 +298,21 @@ def _relevance_pct(score_val: float, top: float) -> int:
     return round(100 * min(0.99, 0.65 * abs_part + 0.35 * rel_part))
 
 
+_KIND_PRIORITY: dict[str, int] = {"risk": 2, "mixed": 1, "chance": 0}
+
+
+def _feed_sort_key(it: dict) -> tuple:
+    """Сначала срочные риски, затем остальные срочные (mixed -> chance), потом обычные по score, нерелевантные внизу."""
+    if it["relevant"] is False:
+        tier, kind_pri = 0, 0
+    elif it["urgency"] >= 3:
+        tier = 3 if it["kind"] == "risk" else 2
+        kind_pri = _KIND_PRIORITY.get(it["kind"], 0)
+    else:
+        tier, kind_pri = 1, 0
+    return (-tier, -kind_pri, -it["score"])
+
+
 # ---------- Лента ----------
 def feed(uid: str, role: str, limit: int | None = None, triage_on: bool = True, browse: bool = False) -> dict:
     t0 = now()
@@ -317,22 +332,43 @@ def feed(uid: str, role: str, limit: int | None = None, triage_on: bool = True, 
         s = score(n, p, role, w)
         if s and (s["score"] >= config.FEED_THRESHOLD or n["user_uid"]):
             scored.append((n, s))
-    scored.sort(key=lambda x: -x[1]["score"])
-    best = (scored[0][1]["score"] or 1.0) if scored else 1.0
+    def _cand_key(pair):
+        n, s = pair
+        t = validated(TriageItem, tri.get(n["id"]))
+        if t and t.get("relevant") is False:
+            tier = 0
+        elif (t and t.get("urgency", 0) >= 3) or (not t and s["materiality"] >= 5 and s["parts"]["scope"] >= 0.75):
+            tier = 2
+        else:
+            tier = 1
+        return (-tier, -s["score"])
+
+    scored.sort(key=_cand_key)
+    best = max((s["score"] for _, s in scored), default=1.0) or 1.0
     per_main: dict[str, int] = {}
     items = []
+    skipped_irrel = []
     size = limit or config.FEED_SIZE
     generation = search.generation()
     for n, s in scored:
         m = s["main"] or "other"
         if n["user_uid"]:
             continue
+        t_raw = tri.get(n["id"])
+        t_val = validated(TriageItem, t_raw)
+        if t_val and t_val.get("relevant") is False:
+            skipped_irrel.append((n, s, t_raw))
+            continue
         if not browse and per_main.get(m, 0) >= 4:
             continue
         per_main[m] = per_main.get(m, 0) + 1
-        items.append(card(n, s, p, best, tri.get(n["id"]), ins_map.get(n["id"]), role, generation))
+        items.append(card(n, s, p, best, t_raw, ins_map.get(n["id"]), role, generation))
         if not browse and len(items) >= size:
             break
+    # если все публичные новости оказались relevant=False и своих нет, не оставляем ленту пустой
+    if not items and skipped_irrel and not any(n["user_uid"] for n, _ in scored):
+        for n, s, t_raw in skipped_irrel[:size]:
+            items.append(card(n, s, p, best, t_raw, ins_map.get(n["id"]), role, generation))
     # свои новости пользователя видны всегда, даже со слабой связью: так проверяется работа на новых данных
     for n, s in scored:
         if n["user_uid"]:
@@ -342,12 +378,12 @@ def feed(uid: str, role: str, limit: int | None = None, triage_on: bool = True, 
     for it in items:
         it["feedback_state"] = states.get(it["id"], "neutral")
         it["helper"] = team_mod.assign(it, tm["members"])
-    # триаж уточняет значимость: «не касается» сильно понижает, срочность 3 немного повышает
+    # триаж уточняет значимость: «не касается» сильно понижает, срочные риски и срочные события поднимаются вверх
     for it in items:
-        k = 0.35 if it["relevant"] is False else (1.0 + 0.08 * (it["urgency"] - 2) if it["triaged"] else 1.0)
+        k = 0.35 if it["relevant"] is False else (1.0 + 0.12 * (it["urgency"] - 2) if it["triaged"] else 1.0)
         it["score"] = round(it["score"] * k, 4)
-    items.sort(key=lambda it: -it["score"])
-    top = items[0]["score"] if items else 1.0
+    items.sort(key=_feed_sort_key)
+    top = max((it["score"] for it in items), default=1.0) or 1.0
     for it in items:
         it["relevance"] = _relevance_pct(it["score"], top)
     pending = [it["id"] for it in items if not it["triaged"]][:24]
@@ -387,6 +423,7 @@ def card(n: dict, s: dict, p: dict, best: float, t: dict | None, insight_readine
     deadline_label = (t or {}).get("deadline_label") or ext.get("deadline_label") or ""
     has_insight = bool(insight_readiness)
     readiness = insight_readiness if isinstance(insight_readiness, str) else ("ready" if insight_readiness else None)
+    default_urgency = 3 if (s["materiality"] >= 5 and s["parts"]["scope"] >= 0.75) else (2 if s["materiality"] >= 3 else 1)
     return {
         "id": n["id"], "title": n["title"], "headline": (t or {}).get("headline") or n["title"],
         "lead": ext.get("summary") or (n.get("text") or "")[:240], "url": n["url"], "source": n["source"], "source_id": n["source_id"],
@@ -396,7 +433,7 @@ def card(n: dict, s: dict, p: dict, best: float, t: dict | None, insight_readine
         "factors": [{"id": f, "label": FACTORS[f]["label"]} for f in s["factors"]],
         "sectors": [{"id": x, "label": SECTORS[x]["label"]} for x in s["sectors"] if x in SECTORS],
         "relevance": _relevance_pct(s["score"], best), "score": round(s["score"], 4), "parts": s["parts"],
-        "reasons": s["reasons"], "why": why, "urgency": int((t or {}).get("urgency") or (3 if s["materiality"] >= 5 else 2 if s["materiality"] >= 3 else 1)),
+        "reasons": s["reasons"], "why": why, "urgency": int((t or {}).get("urgency") or default_urgency),
         "action": (t or {}).get("action") or "Разобрать влияние на компанию", "effective_date": eff, "days": days,
         "deadline_label": deadline_label, "key_facts": ext.get("key_facts") or [],
         "bank_refs": [{"id": r["id"], "doc_id": r["doc_id"], "doc_title": r["doc_title"], "page": r["page"], "text": r["text"],
@@ -414,6 +451,7 @@ _tri_lock = threading.Lock()
 TRIAGE_PROMPT = """Ты AI-аналитик Альфи для руководителя компании ({role}, фокус: {focus}). Коротко оцени каждую новость.
 Не пересказывай новость. Объясни, что она меняет для ЭТОЙ компании, через её конкретный признак (отрасль, кредиты, ВЭД, страны, регион, контрагенты, группа).
 Не смешивай компанию клиента с другими компаниями из новости и не переноси общий рост рынка или экспорта страны автоматически на выручку компании: указывай, что это потенциальный эффект при наличии мощностей/контрактов.
+Регион: новость о спросе, ценах, рознице или трендах отрасли в другом крупном регионе РФ (например, в Петербурге для компании из Москвы) — это нормальный рыночный индикатор. Не извиняйся за другой регион и не вставляй в заголовок оговорки вроде «но не Москвы» или «не касается компании». А чисто местные события чужого региона без рыночного тренда (локальный тариф ЖКХ, региональная субсидия, частный инцидент) помечай relevant=false.
 Событие почти всегда задевает несколько сфер бизнеса, а не только цену: выручку, закупки, долг, остатки, валютные расчёты,
 налоги, логистику, покупателей, контрагентов, персонал, требования регулятора, стратегию. Назови 2-4 затронутые сферы этой компании.
 Если событие компанию не касается, поставь relevant=false.
@@ -423,9 +461,9 @@ TRIAGE_PROMPT = """Ты AI-аналитик Альфи для руководит
 {profile}
 
 Ответ строго JSON: {{"items":[{{"i":номер,"kind":"risk|chance|mixed","topic":"money|tax|sales|law|ved|people",
-"headline":"заголовок до 90 символов: что меняется для компании, а не что случилось","why":"1-2 предложения через конкретный признак компании",
+"headline":"грамотный русский заголовок до 90 символов: суть эффекта или рыночного сигнала для компании, без корявых оговорок и отрицаний","why":"1-2 предложения через конкретный признак компании (если данные по другому региону, спокойно укажи, что это индикатор тренда на рынке)",
 "relevant":true|false,"areas":[{{"id":"id сферы","impact":"positive|negative|mixed (хорошо или плохо для компании)","effect":"как именно меняется, до 90 символов"}}],
-"urgency":1-3,"action":"первое действие, до 60 символов, глаголом","effective_date":"YYYY-MM-DD если в новости есть точная дата события/срока, иначе пусто",
+"urgency":1-3 (3 — срочный риск или решение в ближайшие дни, 2 — важно в горизонте недели-месяца, 1 — к сведению),"action":"первое действие, до 60 символов, глаголом","effective_date":"YYYY-MM-DD если в новости есть точная дата события/срока, иначе пусто",
 "deadline_label":"короткая подпись срока, например 'с 1 января' или 'в 2026 году', иначе пусто"}}]}}"""
 
 
@@ -457,6 +495,26 @@ def start_triage(uid: str, role: str, ids: list[str]) -> None:
     threading.Thread(target=run, daemon=True).start()
 
 
+def _triage_snippet(r: dict) -> str:
+    ext = validated(ExtractItem, r.get("extract"))
+    parts = []
+    if ext.get("summary"):
+        parts.append(ext["summary"])
+    if ext.get("key_facts"):
+        parts.append("Факты: " + "; ".join(ext["key_facts"][:4]))
+    if ext.get("effective_date"):
+        parts.append(f"Дата/срок: {ext['effective_date']}")
+    elif ext.get("deadline_label"):
+        parts.append(f"Срок: {ext['deadline_label']}")
+    text = (r.get("text") or "").strip()
+    if not parts:
+        return text[:1000]
+    joined = " ".join(parts)
+    if text and len(joined) < 260:
+        joined = f"{joined}\n{text[:600]}"
+    return joined
+
+
 def triage(uid: str, role: str, ids: list[str]) -> int:
     p = profile.build(uid)
     rows = [news.get(i, uid=uid) for i in ids]
@@ -464,7 +522,7 @@ def triage(uid: str, role: str, ids: list[str]) -> int:
     if not rows:
         return 0
     body = "\n\n".join(f"#{i + 1} [{r['source']}, {(r['published'] or '')[:10]}] {r['title']}\n"
-                       f"{validated(ExtractItem, r.get('extract')).get('summary') or (r['text'] or '')[:500]}" for i, r in enumerate(rows))
+                       f"{_triage_snippet(r)}" for i, r in enumerate(rows))
     rl = ROLES.get(role, ROLES["cfo"])
     sysm = TRIAGE_PROMPT.format(role=rl["label"], focus=rl["focus"], today=now().strftime("%Y-%m-%d"), profile=profile.brief(p, 5),
                                 areas=", ".join(f"{k} ({v})" for k, v in AREAS.items()))

@@ -127,6 +127,32 @@ def test_exa_counts_network_even_for_same_key_and_errors(monkeypatch):
     assert len(called) == 3
 
 
+def test_exa_uses_proxy_when_configured(monkeypatch):
+    seen = {}
+
+    class FakeClient:
+        def __init__(self, *, proxy=None, timeout=None):
+            seen["proxy"] = proxy
+            seen["timeout"] = timeout
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return False
+
+        def post(self, url, **kw):
+            seen["url"] = url
+            return httpx.Response(200, json={"results": []}, request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(config, "EXA_API_KEY", "test")
+    monkeypatch.setattr(config, "EXA_PROXY", "http://127.0.0.1:17890")
+    monkeypatch.setattr(httpx, "Client", FakeClient)
+    assert exa.search("зерно") == []
+    assert seen["proxy"] == "http://127.0.0.1:17890"
+    assert seen["url"].endswith("/search")
+
+
 def test_second_worker_shares_reservations_and_active_run(monkeypatch, article):
     nid = article("shared-run")
     run = agent.Run("insight", "AAA", "cfo", nid)

@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 
-from . import db, llm, ranking
+from . import db, llm, ranking, security as sec_mod
 
 
 def _since(days: int) -> str:
@@ -16,11 +16,11 @@ def _since(days: int) -> str:
 
 def content() -> dict:
     s = _since(5)
-    a = db.q1("""SELECT COUNT(*) n, COUNT(DISTINCT source) src, COUNT(DISTINCT cluster_id) ev,
+    a = db.q1(f"""SELECT COUNT(*) n, COUNT(DISTINCT source) src, COUNT(DISTINCT cluster_id) ev,
                         SUM(CASE WHEN extract_json IS NOT NULL THEN 1 ELSE 0 END) ext,
                         SUM(CASE WHEN origin='exa' THEN 1 ELSE 0 END) exa, SUM(CASE WHEN origin='rss' THEN 1 ELSE 0 END) rss,
                         SUM(CASE WHEN tags_json LIKE '%"business":true%' THEN 1 ELSE 0 END) biz
-                 FROM news WHERE published >= ?""", (s,))
+                 FROM news WHERE published >= ? AND {db.public_news_clause()}""", (s,))
     n = a["n"] or 1
     last = db.q1("SELECT * FROM ingest_log ORDER BY id DESC LIMIT 1")
     return {"news_5d": a["n"], "sources": a["src"], "events": a["ev"], "dedup_ratio": round(1 - (a["ev"] or 0) / n, 3),
@@ -91,10 +91,16 @@ def cost() -> dict:
 
 
 def security() -> dict:
-    ev = db.q("SELECT kind, COUNT(*) n FROM security_events GROUP BY kind")
+    ev = db.q("SELECT kind, COUNT(*) n FROM security_events GROUP BY kind ORDER BY n DESC")
     tools = db.q1("SELECT COUNT(*) n, SUM(ok=0) failed, SUM(error LIKE 'роль%') denied FROM tool_audit")
     guards = db.q("SELECT json_extract(data_json,'$.kind') kind, COUNT(*) n FROM run_steps WHERE type='guard' GROUP BY 1")
-    return {"events": ev, "tool_calls": tools, "guards": guards}
+    return {
+        "total_events": sum(row["n"] for row in ev),
+        "events": ev,
+        "tool_calls": tools,
+        "guards": guards,
+        "rate_limits": sec_mod.rate_limits_snapshot(),
+    }
 
 
 def all_metrics() -> dict:

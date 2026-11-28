@@ -18,7 +18,7 @@ from typing import Any
 
 import httpx
 
-from . import config, db
+from . import config, db, security
 
 _lock = threading.Lock()
 LLM_MAX_CONCURRENCY = max(1, int(config.env("LLM_MAX_CONCURRENCY", "4")))
@@ -100,7 +100,7 @@ def _log(claim, purpose: str, model: str, run_id: str | None, usage: dict, ms: i
             """INSERT INTO llm_calls(ts,day,purpose,model,run_id,prompt_tokens,completion_tokens,cost_rub,ms,ok,error)
                VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
             (datetime.now(timezone.utc).isoformat(), day, purpose, model, run_id, usage.get("prompt_tokens", 0),
-             usage.get("completion_tokens", 0), cost, ms, int(ok), error[:300]),
+             usage.get("completion_tokens", 0), cost, ms, int(ok), security.redact_secrets(error)[:300]),
         )
         connection.execute("DELETE FROM llm_reservations WHERE id=?", (claim_id,))
     return cost
@@ -216,9 +216,9 @@ def chat(
                             "fallback": mi > 0, "reasoning": use_reasoning}
                 except (httpx.TimeoutException, httpx.TransportError) as e:
                     ms = int((time.time() - t0) * 1000)
-                    last_err = f"{type(e).__name__}: {e}"
+                    last_err = security.redact_secrets(f"{type(e).__name__}: {e}")
                     _log(claim, purpose, m, run_id, {}, ms, False, last_err)
-    raise LLMError(f"Модели недоступны: {last_err}")
+    raise LLMError(f"Модели недоступны: {security.redact_secrets(last_err)[:200]}")
 
 
 _FENCE = re.compile(r"^```(?:json)?\s*|\s*```$", re.MULTILINE)

@@ -10,7 +10,7 @@ import time
 from datetime import datetime, timezone
 from typing import Any, Callable
 
-from . import db, exa, news, profile, search
+from . import db, exa, news, profile, search, security
 from .profile import bn
 from .security import allowed, can_access_kb_doc, wrap_untrusted
 from .taxonomy import FACTORS, SECTORS
@@ -184,7 +184,7 @@ def _links(ctx: dict, a: dict) -> dict:
 
 def _search_news(ctx: dict, a: dict) -> dict:
     res = search.search_news(a["query"], k=6, days=a.get("days", 14), exclude=ctx.get("exclude_news"), uid=ctx["uid"])
-    items = [{"id": r["id"], "kind": "news", "title": r["title"], "text": r["text"][:500], "source": r["source"],
+    items = [{"id": r["id"], "kind": "news", "title": r["title"], "text": r["text"][:1000], "source": r["source"],
               "url": r.get("url"), "published": r["published"]} for r in res]
     return {"summary": f"Найдено {len(items)} новостей по «{a['query']}»", "items": items}
 
@@ -194,13 +194,13 @@ def _get_news(ctx: dict, a: dict) -> dict:
     n = news.get(i, uid=ctx["uid"])
     if not n:
         raise ToolError("новость не найдена")
-    items = [{"id": f"news:{n['id']}", "kind": "news", "title": n["title"], "text": (n["text"] or "")[:2500], "source": n["source"],
+    items = [{"id": f"news:{n['id']}", "kind": "news", "title": n["title"], "text": (n["text"] or "")[:4500], "source": n["source"],
               "published": n["published"], "url": n["url"]}]
     for c in n["cluster"][:6]:
         full = db.q1("SELECT text FROM news WHERE id=? AND COALESCE(user_uid,'')=?", (c["id"], n["user_uid"] or ""))
         if not full:
             continue
-        items.append({"id": f"news:{c['id']}", "kind": "news", "title": c["title"], "text": (full["text"] or "")[:800],
+        items.append({"id": f"news:{c['id']}", "kind": "news", "title": c["title"], "text": (full["text"] or "")[:1200],
                       "source": c["source"], "published": c["published"], "url": c["url"]})
     return {"summary": f"Новость и ещё {len(items) - 1} источников того же события", "items": items}
 
@@ -236,21 +236,23 @@ def _web(ctx: dict, a: dict) -> dict:
     if ctx.get("web_calls", 0) >= ctx.get("web_limit", 2):
         raise ToolError("лимит web_search на разбор исчерпан")
     ctx["web_calls"] = ctx.get("web_calls", 0) + 1
-    res = exa.search(a["query"], num=5, text_chars=1200, ttl_h=12)
+    res = exa.search(a["query"], num=5, text_chars=1500, ttl_h=12)
     items = []
     for i, r in enumerate(res):
         if not r["url"]:
             continue
         items.append({"id": f"web:{news.nid(r['url'])}", "kind": "web", "title": news.clean_title(r["title"]),
-                      "text": news.clean_text(r["text"])[:900], "url": r["url"], "source": news.source_of_url(r["url"])[1],
+                      "text": news.clean_text(r["text"])[:1400], "url": r["url"], "source": news.source_of_url(r["url"])[1],
                       "published": r["published"]})
     return {"summary": f"Exa: {len(items)} страниц по «{a['query']}»", "items": items}
 
 
 def _fetch(ctx: dict, a: dict) -> dict:
-    url = a["url"]
-    if not url.startswith(("http://", "https://")):
-        raise ToolError("нужен http(s) URL")
+    try:
+        url = security.validate_public_url(a["url"], resolve_dns=True)
+    except ValueError as exc:
+        security.log_event(ctx.get("uid"), "ssrf_blocked", f"fetch_page url={str(a.get('url', ''))[:200]}")
+        raise ToolError(str(exc)) from exc
     res = exa.contents([url], chars=4000)
     items = [{"id": f"web:{news.nid(r['url'] or url)}", "kind": "web", "title": news.clean_title(r["title"]),
               "text": news.clean_text(r["text"])[:3500], "url": r["url"] or url, "source": news.source_of_url(url)[1]} for r in res]
@@ -270,6 +272,7 @@ def call(name: str, args: Any, ctx: dict) -> dict:
     ok, err, out = False, "", {"summary": "", "items": []}
     try:
         if not allowed(ctx["role"], name):
+            security.log_event(ctx["uid"], "rbac_tool_denied", f"role={ctx['role']} tool={name}")
             raise ToolError(f"роль {ctx['role']} не имеет доступа к {name}")
         a = validate(name, args or {})
         out = IMPL[name](ctx, a)
@@ -279,12 +282,14 @@ def call(name: str, args: Any, ctx: dict) -> dict:
         err = str(e)
         raise
     except Exception as e:  # noqa: BLE001 сбой внешнего сервиса не роняет разбор
-        err = f"{type(e).__name__}: {e}"
-        raise ToolError(err) from e
+        err = security.redact_secrets(f"{type(e).__name__}: {e}")
+        raise ToolError(security.safe_error_message(e, "Инструмент временно недоступен")) from e
     finally:
+        safe_args, _ = security.mask_pii(security.redact_secrets(db.j(args or {})))
+        safe_err, _ = security.mask_pii(security.redact_secrets(err))
         db.ex("INSERT INTO tool_audit(ts,run_id,uid,role,tool,args_json,ok,ms,error) VALUES(?,?,?,?,?,?,?,?,?)",
-              (datetime.now(timezone.utc).isoformat(), ctx.get("run_id"), ctx["uid"], ctx["role"], name, db.j(args or {}),
-               int(ok), int((time.time() - t0) * 1000), err[:300]))
+              (datetime.now(timezone.utc).isoformat(), ctx.get("run_id"), ctx["uid"], ctx["role"], name, safe_args[:1000],
+               int(ok), int((time.time() - t0) * 1000), safe_err[:300]))
 
 
 def as_text(out: dict, limit: int = 6000) -> str:

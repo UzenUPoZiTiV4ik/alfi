@@ -47,8 +47,12 @@ def _call(endpoint: str, body: dict, ttl_h: float) -> dict:
                                      (day, config.EXA_DAILY_LIMIT))
         if not claimed.rowcount:
             raise ExaLimit("дневной лимит Exa исчерпан")
-    r = httpx.post(BASE + endpoint, json=body, timeout=40,
-                   headers={"x-api-key": config.EXA_API_KEY, "content-type": "application/json"})
+    headers = {"x-api-key": config.EXA_API_KEY, "content-type": "application/json"}
+    if config.EXA_PROXY:
+        with httpx.Client(proxy=config.EXA_PROXY, timeout=40) as client:
+            r = client.post(BASE + endpoint, json=body, headers=headers)
+    else:
+        r = httpx.post(BASE + endpoint, json=body, timeout=40, headers=headers)
     r.raise_for_status()
     data = r.json()
     db.ex("INSERT OR REPLACE INTO exa_cache(key,endpoint,response_json,ts,day) VALUES(?,?,?,?,?)",
@@ -57,11 +61,16 @@ def _call(endpoint: str, body: dict, ttl_h: float) -> dict:
 
 
 def search(query: str, num: int = 10, start_date: str | None = None, text_chars: int = 1500,
-           ttl_h: float = 6.0) -> list[dict]:
+           ttl_h: float = 6.0, category: str | None = None,
+           exclude_domains: list[str] | None = None) -> list[dict]:
     body: dict = {"query": query, "numResults": num, "type": "auto",
                   "contents": {"text": {"maxCharacters": text_chars}}}
     if start_date:
         body["startPublishedDate"] = start_date
+    if category:
+        body["category"] = category
+    if exclude_domains:
+        body["excludeDomains"] = exclude_domains
     data = _call("/search", body, ttl_h)
     return [{"url": x.get("url"), "title": x.get("title") or "", "text": x.get("text") or "",
              "published": x.get("publishedDate"), "id": x.get("id")} for x in data.get("results", [])]

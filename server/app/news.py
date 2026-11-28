@@ -14,39 +14,83 @@ from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 
 import httpx
 
-from . import config, dates, db, exa, llm, nlp
+from . import config, dates, db, exa, llm, nlp, security
 from .security import wrap_untrusted
 from .taxonomy import (COUNTRY_STEMS, DOMAIN_SOURCES, FACTORS, SECTORS, SOURCE_TRUST, count_hits, region_stem)
 
 FEEDS = [
+    # Основные деловые СМИ и агентства
     ("interfax", "Интерфакс", "https://www.interfax.ru/rss.asp"),
     ("kommersant", "Коммерсантъ · Экономика", "https://www.kommersant.ru/RSS/section-economics.xml"),
     ("kommersant", "Коммерсантъ · Бизнес", "https://www.kommersant.ru/RSS/section-business.xml"),
+    ("kommersant", "Коммерсантъ · Финансы", "https://www.kommersant.ru/RSS/section-finance.xml"),
+    ("kommersant", "Коммерсантъ · Телеком и IT", "https://www.kommersant.ru/RSS/section-telecom.xml"),
+    ("kommersant", "Коммерсантъ · Корпоративные", "https://www.kommersant.ru/RSS/corp.xml"),
     ("vedomosti", "Ведомости · Экономика", "https://www.vedomosti.ru/rss/rubric/economics"),
     ("vedomosti", "Ведомости · Бизнес", "https://www.vedomosti.ru/rss/rubric/business"),
     ("vedomosti", "Ведомости · Финансы", "https://www.vedomosti.ru/rss/rubric/finance"),
-    ("cbr", "Банк России", "https://www.cbr.ru/rss/eventrss"),
+    ("vedomosti", "Ведомости · Недвижимость", "https://www.vedomosti.ru/rss/rubric/realty"),
+    ("vedomosti", "Ведомости · Промышленность", "https://www.vedomosti.ru/rss/rubric/business/industry"),
+    ("vedomosti", "Ведомости · Энергетика", "https://www.vedomosti.ru/rss/rubric/business/energy"),
+    ("vedomosti", "Ведомости · Транспорт", "https://www.vedomosti.ru/rss/rubric/business/transport"),
     ("tass", "ТАСС", "https://tass.ru/rss/v2.xml"),
     ("rbc", "РБК", "https://rssexport.rbc.ru/rbcnews/news/30/full.rss"),
     ("prime", "ПРАЙМ", "https://1prime.ru/export/rss2/index.xml"),
-    ("forbes", "Forbes", "https://www.forbes.ru/newrss.xml"),
     ("lenta", "Лента · Экономика", "https://lenta.ru/rss/news/economics"),
     ("finam", "Финам", "https://www.finam.ru/analysis/conews/rsspoint/"),
-    ("banki", "Банки.ру", "https://www.banki.ru/xml/news.rss"),
     ("frank", "Frank Media", "https://frankmedia.ru/feed"),
+    ("dp", "Деловой Петербург", "https://www.dp.ru/exportnews.xml"),
+    ("finmarket", "Финмаркет", "http://www.finmarket.ru/rss/mainnews.asp"),
+    ("bfm", "BFM.ru · Бизнес", "https://www.bfm.ru/news.rss?rubric=19"),
+    # Регуляторы, налоги и право
+    ("cbr", "Банк России · Пресс-релизы", "https://www.cbr.ru/rss/RssPress"),
+    ("cbr", "Банк России · События", "https://www.cbr.ru/rss/eventrss"),
+    ("consultant", "КонсультантПлюс · Документы", "https://www.consultant.ru/rss/hotdocs.xml"),
+    ("garant", "Гарант", "http://rss.garant.ru/news/"),
+    ("klerk", "Клерк.ру", "https://www.klerk.ru/export/news.rss"),
+    ("pravo", "Право.ру", "https://pravo.ru/rss/"),
+    # Отраслевые медиа
     ("retail", "Retail.ru", "https://www.retail.ru/rss/news/"),
+    ("new_retail", "New Retail", "https://new-retail.ru/rss/"),
+    ("cnews", "CNews", "https://www.cnews.ru/inc/rss/news.xml"),
+    ("tadviser", "TAdviser", "https://www.tadviser.ru/xml/tadviser.xml"),
+    ("comnews", "ComNews", "https://www.comnews.ru/rss.xml"),
+    ("infranews", "InfraNews", "https://www.infranews.ru/feed/"),
+    ("seanews", "SeaNews", "https://seanews.ru/feed/"),
+    ("mashnews", "MashNews", "https://mashnews.ru/rss.xml"),
+    ("gxpnews", "GxP News", "https://gxpnews.net/feed/"),
 ]
 
-# По одному запросу на отрасль и на макротемы. Только /search type=auto.
+# По одному запросу на каждую отрасль и ключевую макротему. Только /search type=auto + category=news.
 EXA_QUERIES = [
     "экспорт пшеницы цены зерно Россия новости", "цены на сталь и металлопрокат Россия", "цены на нефть бензин дизель биржа Россия",
     "застройщики ипотека продажи жилья новости", "розничная торговля спрос потребители ритейл", "производство напитков пиво акцизы",
     "рынок продуктов питания цены молоко мясо сахар", "логистика грузоперевозки РЖД тарифы", "авторынок автозапчасти утильсбор",
     "электроэнергия тарифы генерация энергетика", "химическая промышленность удобрения экспорт", "фармацевтика лекарства регулирование",
     "машиностроение заказы оборудование импортозамещение", "IT-компании налоговые льготы отрасль", "электроника импорт поставки",
+    "оптовая торговля дистрибьюторы параллельный импорт поставки Россия", "стройматериалы цемент бетон древесина цены Россия",
+    "общепит рестораны гостиницы туризм сфера услуг Россия", "лизинг страхование корпоративное кредитование банки Россия",
     "ключевая ставка Банк России решение", "курс рубля юань доллар прогноз", "налоговые изменения бизнес НДС налог на прибыль",
     "федеральный бюджет госрасходы субсидии бизнесу", "санкции экспорт импорт ограничения ВЭД",
+    "рынок труда дефицит кадров зарплаты МРОТ бизнес Россия",
 ]
+
+# Домены-агрегаторы тендеров, справочников цен, маркетплейсов и соцсетей: не новостные источники.
+EXA_EXCLUDED_DOMAINS = [
+    "tendik.ru", "poisktenderov.ru", "b2b-center.ru", "rostender.info", "synapsenet.ru",
+    "zakupki.gov.ru", "torgi.gov.ru", "bicotender.ru", "tenderplan.ru", "card-oil.ru",
+    "avito.ru", "hh.ru", "superjob.ru", "wildberries.ru", "ozon.ru", "market.yandex.ru",
+    "youtube.com", "vk.com", "t.me", "wikipedia.org",
+]
+_EXCLUDED_DOMAINS_SET = frozenset(EXA_EXCLUDED_DOMAINS)
+_NON_NEWS_PATH_RX = re.compile(
+    r"/(?:tender|tenders|zakupk[ai]|lot|lots|auction|vacancy|vacancies|catalog|product|products|price|prices|fuel-cost)/",
+    re.IGNORECASE,
+)
+_NON_NEWS_TITLE_RX = re.compile(
+    r"(?:^КО\s*№|\bтендер\b|\bзакупк[аи]\s*№|\b44-фз\b|\b223-фз\b|прайс-лист)",
+    re.IGNORECASE,
+)
 
 UA = {"User-Agent": "Mozilla/5.0 (AlfiInsights/0.1; +https://alfabank.ru)"}
 _TAG = re.compile(r"<[^>]+>")
@@ -107,6 +151,11 @@ def _local(tag: str) -> str:
 
 
 def parse_feed(xml: bytes, source_id: str, source: str) -> list[dict]:
+    if len(xml) > config.MAX_RSS_BYTES:
+        raise ValueError("RSS превышает допустимый размер")
+    lower = xml[:65536].lower()
+    if b"<!doctype" in lower or b"<!entity" in lower:
+        raise ValueError("XML с DOCTYPE/ENTITY отклонён")
     root = ET.fromstring(xml)
     items = [e for e in root.iter() if _local(e.tag) in ("item", "entry")]
     out = []
@@ -131,9 +180,28 @@ def parse_feed(xml: bytes, source_id: str, source: str) -> list[dict]:
 def fetch_feed(feed: tuple[str, str, str]) -> tuple[list[dict], str | None]:
     sid, name, url = feed
     try:
-        r = httpx.get(url, headers=UA, timeout=20, follow_redirects=True)
-        r.raise_for_status()
-        return parse_feed(r.content, sid, name.split(" · ")[0]), None
+        current = security.validate_public_url(url, resolve_dns=True)
+        with httpx.Client(headers=UA, timeout=20, follow_redirects=False) as client:
+            for _ in range(5):
+                with client.stream("GET", current) as r:
+                    if r.is_redirect and r.headers.get("location"):
+                        next_url = str(r.url.join(r.headers["location"]))
+                        current = security.validate_public_url(next_url, resolve_dns=True)
+                        continue
+                    r.raise_for_status()
+                    chunks = []
+                    total = 0
+                    for chunk in r.iter_bytes():
+                        total += len(chunk)
+                        if total > config.MAX_RSS_BYTES:
+                            return [], f"{name}: RSS превышает лимит размера"
+                        chunks.append(chunk)
+                    raw = b"".join(chunks)
+                    head = raw[:200].lstrip().lower()
+                    if head.startswith((b"<!doctype html", b"<html")):
+                        return [], f"{name}: HTML вместо RSS"
+                    return parse_feed(raw, sid, name.split(" · ")[0]), None
+            return [], f"{name}: слишком много редиректов"
     except Exception as e:  # noqa: BLE001 источник может быть недоступен, остальные работают
         return [], f"{name}: {type(e).__name__}"
 
@@ -146,16 +214,38 @@ def source_of_url(url: str) -> tuple[str, str]:
     return "exa", host
 
 
+_WORD_RX = re.compile(r"[а-яёa-z0-9]+", re.IGNORECASE)
+
+
+def is_non_news(url: str, title: str) -> bool:
+    """Отсеивает тендерные площадки, прайс-листы, каталоги и пустые рубрикаторы из выдачи Exa."""
+    p = urlparse(url or "")
+    host = p.netloc.lower().removeprefix("www.")
+    if any(host == d or host.endswith("." + d) for d in _EXCLUDED_DOMAINS_SET):
+        return True
+    if _NON_NEWS_PATH_RX.search(p.path or ""):
+        return True
+    clean_t = clean_title(title)
+    core = clean_t
+    for sep in (" | ", " — ", " - "):
+        if sep in core:
+            core = core.split(sep, 1)[0].strip()
+    if len(_WORD_RX.findall(core)) < 3 or _NON_NEWS_TITLE_RX.search(clean_t):
+        return True
+    return False
+
+
 def fetch_exa(q: str) -> tuple[list[dict], str | None]:
     try:
         start = (now() - timedelta(days=5)).strftime("%Y-%m-%dT00:00:00.000Z")
-        res = exa.search(q, num=10, start_date=start, text_chars=1500)
+        res = exa.search(q, num=10, start_date=start, text_chars=1500,
+                         category="news", exclude_domains=EXA_EXCLUDED_DOMAINS)
     except Exception as e:  # noqa: BLE001
         return [], f"exa «{q[:30]}»: {type(e).__name__}"
     out = []
     for x in res:
         title = clean_title(x["title"])
-        if not x["url"] or not title or not _CYR.search(title):
+        if not x["url"] or not title or not _CYR.search(title) or is_non_news(x["url"], title):
             continue
         sid, name = source_of_url(x["url"])
         out.append({"url": x["url"], "title": title, "text": clean_text(x["text"])[:6000], "source_id": sid,
@@ -185,7 +275,7 @@ def upsert(items: list[dict], user_uid: str | None = None) -> int:
             chash = content_hash(title, text)
             pub_norm = dates.parse_published(item.get("published"), now_dt=fetched_dt) or fetched
             published = min(pub_norm, fetched)
-            owner = user_uid or ""
+            owner = (user_uid or "").strip()
             existing = connection.execute(
                 "SELECT id, title, text, content_hash, published FROM news WHERE COALESCE(user_uid,'')=? AND trim(url)=?",
                 (owner, url),
@@ -196,7 +286,7 @@ def upsert(items: list[dict], user_uid: str | None = None) -> int:
                 old_hash = existing["content_hash"] or content_hash(old_title, old_text)
                 # Обновляем, если пришёл существенно более полный текст или изменился заголовок/текст пользовательской новости
                 should_update = (
-                    (bool(user_uid) and chash != old_hash)
+                    (bool(owner) and chash != old_hash)
                     or (len(text) > len(old_text) + 120)
                     or (not old_title and bool(title))
                 )
@@ -213,14 +303,16 @@ def upsert(items: list[dict], user_uid: str | None = None) -> int:
                     connection.execute("DELETE FROM insights WHERE news_id=?", (eid,))
                 continue
 
-            news_id = nid(url, user_uid)
+            news_id = nid(url, owner or None)
             # Старый приватный id мог занять публичный хеш. Оставляем ссылки на него рабочими.
-            if not user_uid and connection.execute("SELECT 1 FROM news WHERE id=? AND COALESCE(user_uid,'') != ''", (news_id,)).fetchone():
+            if not owner and connection.execute("SELECT 1 FROM news WHERE id=? AND COALESCE(user_uid,'') != ''", (news_id,)).fetchone():
                 news_id = "p-" + news_id
+            cluster_id = news_id if owner else None
             result = connection.execute(
-                """INSERT INTO news(id,url,title,text,source,source_id,origin,published,fetched,user_uid,content_hash)
-                   VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(COALESCE(user_uid,''), trim(url)) DO NOTHING""",
-                (news_id, url, title, text, item["source"], item["source_id"], item["origin"], published, fetched, user_uid or None, chash),
+                """INSERT INTO news(id,url,title,text,source,source_id,origin,published,fetched,cluster_id,user_uid,content_hash)
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(COALESCE(user_uid,''), trim(url)) DO NOTHING""",
+                (news_id, url, title, text, item["source"], item["source_id"], item["origin"],
+                 published, fetched, cluster_id, owner or None, chash),
             )
             new += result.rowcount
     return new
@@ -254,7 +346,7 @@ def rule_tags(title: str, text: str) -> dict:
 
 
 def tag_new() -> int:
-    rows = db.q("SELECT id, title, text FROM news WHERE tags_json IS NULL")
+    rows = db.q(f"SELECT id, title, text FROM news WHERE tags_json IS NULL AND {db.public_news_clause()}")
     for r in rows:
         db.conn().execute(
             "UPDATE news SET tags_json=?, content_hash=COALESCE(content_hash, ?) WHERE id=?",
@@ -273,10 +365,11 @@ def _rep_rank(row: dict) -> tuple:
 
 
 def cluster(days: int = 5) -> int:
-    """Кластеризация событий с учётом временного окна (<= 48 ч), сходства заголовков/лидов и выбора лучшего представителя."""
+    """Кластеризация событий общего пула с учётом окна (<= 48 ч), сходства заголовков/лидов и выбора лучшего представителя."""
     since = (now() - timedelta(days=days)).isoformat()
     rows = db.q(
-        "SELECT id, title, text, source_id, published, cluster_id, user_uid, extract_json FROM news WHERE published >= ? ORDER BY published",
+        f"""SELECT id, title, text, source_id, published, cluster_id, user_uid, extract_json FROM news
+            WHERE published >= ? AND {db.public_news_clause()} ORDER BY published""",
         (since,),
     )
     # Каждая группа: список записей + объединённый набор стемов заголовка/лида и время
@@ -390,7 +483,7 @@ def sanitize_extract(raw: dict) -> dict:
 def extract_batch(rows: list[dict]) -> float:
     sys = EXTRACT_PROMPT.format(sectors=", ".join(f"{k} ({v['label']})" for k, v in SECTORS.items()),
                                 factors=", ".join(f"{k} ({v['label']})" for k, v in FACTORS.items()))
-    body = "\n\n".join(f"#{i + 1} [{r['source']}, {(r['published'] or '')[:10]}] {r['title']}\n{(r['text'] or '')[:900]}" for i, r in enumerate(rows))
+    body = "\n\n".join(f"#{i + 1} [{r['source']}, {(r['published'] or '')[:10]}] {r['title']}\n{(r['text'] or '')[:1800]}" for i, r in enumerate(rows))
     data, res = llm.chat_json([{"role": "system", "content": sys}, {"role": "user", "content": wrap_untrusted(body)}],
                               role="extract", purpose="extract", max_tokens=4000, temperature=0.1, timeout=120)
     items = {int(x.get("i", 0)): x for x in (data.get("items") or []) if isinstance(x, dict) and str(x.get("i", "")).isdigit()}
@@ -444,7 +537,7 @@ def ingest(use_exa: bool | None = None, extract: bool = True) -> dict:
         if use_exa:
             jobs += [lambda q=q: fetch_exa(q) for q in EXA_QUERIES]
         items, errors = [], []
-        with ThreadPoolExecutor(max_workers=10) as ex:
+        with ThreadPoolExecutor(max_workers=14) as ex:
             for got, err in ex.map(lambda f: f(), jobs):
                 items += got
                 if err:
@@ -454,8 +547,9 @@ def ingest(use_exa: bool | None = None, extract: bool = True) -> dict:
         cluster()
         n_ext, cost = extract_pending() if extract else (0, 0.0)
         cluster()
-        total = db.q1("SELECT COUNT(*) n FROM news")["n"]
-        srcs = db.q1("SELECT COUNT(DISTINCT source) n FROM news")["n"]
+        pub_only = db.public_news_clause()
+        total = db.q1(f"SELECT COUNT(*) n FROM news WHERE {pub_only}")["n"]
+        srcs = db.q1(f"SELECT COUNT(DISTINCT source) n FROM news WHERE {pub_only}")["n"]
         db.ex("INSERT INTO ingest_log(started,finished,fetched,new,total,extracted,sources,errors_json,cost_rub) VALUES(?,?,?,?,?,?,?,?,?)",
               (started, now().isoformat(), len(items), new, total, n_ext, srcs, db.j(errors), cost))
         from . import search
@@ -474,7 +568,8 @@ def state() -> dict:
     last = db.q1("SELECT * FROM ingest_log ORDER BY id DESC LIMIT 1")
     if last:
         last["errors"] = db.unj(last.pop("errors_json"), [])
-    return {"last": last, "running": _ingest_lock.locked(), "total": db.q1("SELECT COUNT(*) n FROM news")["n"],
+    return {"last": last, "running": _ingest_lock.locked(),
+            "total": db.q1(f"SELECT COUNT(*) n FROM news WHERE {db.public_news_clause()}")["n"],
             "feeds": len(FEEDS), "exa_queries": len(EXA_QUERIES), "exa_used_today": exa.used_today()}
 
 
@@ -498,17 +593,18 @@ def get(news_id: str, uid: str | None = None) -> dict | None:
 
 
 def submit(title: str, text: str, url: str | None, uid: str) -> str:
-    """Своя новость пользователя: проходит ту же разметку, видна только этому клиенту; при обновлении текста чистит кэш."""
-    if not uid:
+    """Своя новость пользователя: хранится строго с user_uid, не попадает в общий пул, кластеры и общие метрики."""
+    owner = (uid or "").strip()
+    if not owner:
         raise ValueError("Для пользовательской новости нужен владелец")
-    norm_url = normalize_url(url) if (url or "").strip() else f"user://{uid}/{hashlib.sha1((title + text).encode()).hexdigest()[:12]}"
+    norm_url = normalize_url(url) if (url or "").strip() else f"user://{owner}/{hashlib.sha1((title + text).encode()).hexdigest()[:12]}"
     clean_t = clean_title(title)[:300]
     clean_b = clean_text(text)[:8000]
     item = {"url": norm_url, "title": clean_t, "text": clean_b, "source_id": "user",
             "source": "Добавлено вами", "origin": "user", "published": now().isoformat()}
-    old = db.q1("SELECT id, content_hash FROM news WHERE COALESCE(user_uid,'')=? AND trim(url)=?", (uid, norm_url))
-    inserted = upsert([item], user_uid=uid)
-    row = db.q1("SELECT id, content_hash, extract_json FROM news WHERE COALESCE(user_uid,'')=? AND trim(url)=?", (uid, norm_url))
+    old = db.q1("SELECT id, content_hash FROM news WHERE COALESCE(user_uid,'')=? AND trim(url)=?", (owner, norm_url))
+    inserted = upsert([item], user_uid=owner)
+    row = db.q1("SELECT id, content_hash, extract_json FROM news WHERE COALESCE(user_uid,'')=? AND trim(url)=?", (owner, norm_url))
     i = row["id"]
     changed = bool(inserted) or (old is not None and old["content_hash"] != row["content_hash"])
     if not changed:

@@ -1,0 +1,12 @@
+# Продакшен-оверлей:
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+services:
+  alfi:
+    environment:
+      ALFI_DEMO_MODE: "0"
+      ENABLE_DOCS: "0"
+      COOKIE_SECURE: "true"
+      CSRF_PROTECT: "true"
+      RATE_LIMIT_ENABLED: "true"
+    ports: !override
+      - "127.0.0.1:${ALFI_PORT:-8000}:8000"

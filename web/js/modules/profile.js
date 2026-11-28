@@ -66,7 +66,7 @@ async function openMetrics() {
         ${tile(pct(a.bank_view_coverage), 'с позицией банка')}${tile(pct(a.critic_revise_rate), 'отправлены на доработку', a.critic ? Object.entries(a.critic).map(([k, v]) => `${CRIT_T[k] || k} ${pct(v)}`).join(', ') : '')}${tile(fmt(a.repair_runs), 'доработок')}</ul></section>
       <section class="p-sec"><h4>Расходы и безопасность</h4><ul class="m-grid">
         ${tile(rub((cost.today || {}).spent_rub), 'потрачено сегодня', `мягкий лимит ${rub((cost.today || {}).soft_rub)}, жёсткий ${rub((cost.today || {}).hard_rub)}`)}
-        ${tile(fmt((sec.tool_calls || {}).n), 'обращений к данным', `отклонено ${(sec.tool_calls || {}).denied || 0}, с ошибкой ${(sec.tool_calls || {}).failed || 0}`)}${tile(fmt((sec.events || []).length), 'срабатываний защиты', 'попытки обойти правила, персональные данные')}</ul>
+        ${tile(fmt((sec.tool_calls || {}).n), 'обращений к данным', `отклонено ${(sec.tool_calls || {}).denied || 0}, с ошибкой ${(sec.tool_calls || {}).failed || 0}`)}${tile(fmt(sec.total_events ?? (sec.events || []).length), 'срабатываний защиты', 'лимиты, инъекции, ПД, CSRF, SSRF')}</ul>
         ${(cost.by_purpose_today || []).length ? `<ul class="p-top">${cost.by_purpose_today.map((x) => `<li><code>${esc(x.purpose)}</code><span>${x.calls} ${plural(x.calls, 'вызов', 'вызова', 'вызовов')}</span><b>${rub(x.rub)}</b></li>`).join('')}</ul>` : ''}</section>
       <p class="i-small">Посчитано ${esc(ago(m.generated))}</p>`;
   } catch (e) { if (gen !== S.sessionGen) return; b.innerHTML = `<p class="c-err">${esc(e.message)}</p>`; }

@@ -121,7 +121,7 @@ const KIND_T = { news: 'Новость', bank: 'Аналитика Альфа-Б
 function srcList(refs, ids, scope) {
   return `<ol class="c-srcs">${ids.map((id, i) => {
     const r = refs[id] || {}, kind = id.split(':')[0], url = safeUrl(r.url);
-    return `<li id="${scope}-${i + 1}" class="c-srcs__i is-${kind}"><span class="c-srcs__n">${i + 1}</span><span class="c-srcs__b"><span class="c-srcs__k">${KIND_T[kind] || kind}${r.verified === false ? ' · цитата не подтверждена' : r.verified ? ' · цитата сверена с PDF' : ''}</span>
+    return `<li id="${esc(scope)}-${i + 1}" class="c-srcs__i is-${esc(kind)}"><span class="c-srcs__n">${i + 1}</span><span class="c-srcs__b"><span class="c-srcs__k">${esc(KIND_T[kind] || kind)}${r.verified === false ? ' · цитата не подтверждена' : r.verified ? ' · цитата сверена с PDF' : ''}</span>
       ${url ? `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(r.title || id)}</a>` : `<span>${esc(r.title || id)}</span>`}
       ${r.quote ? `<q>${esc(cut(r.quote, 240))}</q>` : r.text && kind !== 'news' ? `<small>${esc(cut(r.text, 200))}</small>` : ''}</span></li>`;
   }).join('')}</ol>`;

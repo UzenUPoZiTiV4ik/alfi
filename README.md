@@ -272,13 +272,53 @@ LLM_API_KEY=... .venv/bin/python -m scripts.bench --out ../docs/bench/results.js
 - **контроль качества, версионирование и откат:** промпты, веса формулы и словари хранятся в git; перед выкаткой прогоняются `pytest -W error`, `bench_ranking.py` (порог деградации по Precision@5 и FeedNoise) и `bench_faith.py` (порог по галлюцинациям). в рантайме режим мышления и модели переключаются через переменные окружения (`MODEL_*`, `LLM_REASONING*`) без пересборки образа; кэш разборов автоматически сбрасывается при изменении текста новости (`content_hash`) или уточнений (`clarification_hash`).
 - **динамика профилей в проде:** на датасете кейса доступен один временной срез, поэтому пересчёт профилей при смене структуры группы, ВЭД или кредитного портфеля заложен на уровне контракта - регулярный инкрементальный пересчёт таблицы `companies`/`payments` с инвалидацией кэша `profile.invalidate_cache()`.
 
+## безопасность, лимиты запросов и docker
+
+все защитные контуры реализованы в коде ([security.py](server/app/security.py), [middleware.py](server/app/middleware.py), [gate.py](server/app/gate.py)), покрыты автотестами и настроены под критерии предварительной техпроверки (разграничение доступа, защита чувствительных данных, аудит инструментов, контроль нагрузки и воспроизводимый запуск в docker).
+
+![периметр, лимиты запросов и docker](docs/security/01-perimeter-docker.png)
+![защита агента, данных компании и журнал аудита](docs/security/02-ai-data-audit.png)
+
+### защита веб-слоя, агента и данных
+
+- **доступ и сессии:** `HttpOnly` + `SameSite=Lax` + `Secure` (с поддержкой `X-Forwarded-Proto` от доверенного прокси), криптографическое разделение HMAC-ключей для `alfi_session` и `alfi_gate`, RBAC инструментов по 6 ролям (`owner`, `ceo`, `cfo`, `treasurer`, `accountant`, `clevel`), ACL на документы и PDF базы знаний (`company_uids` / `roles`), строгая изоляция новостей и чата по `uid` из подписи.
+- **веб-периметр:** заголовки `Content-Security-Policy`, `Strict-Transport-Security`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Permissions-Policy`; CSRF-проверка `Origin` / `Referer` / `Sec-Fetch-Site` для cookie-запросов; жёсткий лимит размера тела (`4 КБ` на `/api/gate`, `64 КБ` на API с ответом `413`); строгий CORS без `*` с cookies; отключение `/docs` в проде (`ENABLE_DOCS=false`); очистка путей и секретов в сообщениях об ошибках.
+- **защита ИИ-агента и данных:** расширенное маскирование ПД и секретов (ИНН, ОГРН, БИК, СНИЛС, паспорт, карты, счета, телефоны, email, API-ключи `sk-` / `Bearer` / JWT) в чате, новостях (текст и заголовок), уточнениях, фидбеке и журнале `tool_audit`; детектор prompt injection с нормализацией невидимых Unicode-символов и подмен букв (латиница/кириллица) во всех пользовательских полях, включая имя/тему своего помощника и «свой бизнес»; выходной фильтр модели (**Output Guard**), который срезает случайные утечки промпта, секретов, ПД и чужих `U_*` UID; защита от SSRF (блокировка `127.0.0.1`, `169.254.*`, приватных сетей, учётных данных и нестандартных портов в URL) и XML-бомб/XXE (`<!DOCTYPE` / `<!ENTITY` и лимит 5 МБ на RSS).
+- **журналирование и аудит:** таблицы SQLite `tool_audit` (каждый вызов инструмента, роль, очищенные аргументы, статус, длительность), `security_events` (инъекции, `429` rate limit, SSRF, CSRF, `413`, ошибки входа и отказы ACL/RBAC, срабатывания Output Guard) и `llm_calls` / `llm_reservations` (контроль дневного бюджета `120 / 450 ₽`).
+
+### настраиваемые лимиты запросов (`.env`)
+
+все лимиты задаются в `.env` в формате `MAX/ОКНО` (например `12/60`, `5/5m`, `2/1h`; `0` или `off` отключает конкретный бакет, `RATE_LIMIT_ENABLED=false` отключает все). при превышении возвращается `429` с заголовками `Retry-After` и `X-RateLimit-*`, словарь счётчиков в памяти автоматически очищается (лимит `RATE_LIMIT_MAX_KEYS`), а реальный IP клиента за nginx определяется только от подсетей `TRUSTED_PROXIES`.
+
+| переменная | по умолчанию | что ограничивает |
+|---|---|---|
+| `RATE_LIMIT_GLOBAL` | `180/60` | общий лимит на `/api/*` с одного IP |
+| `RATE_LIMIT_READ` | `90/60` | чтение ленты, профиля, новостей, БЗ и демо-списков |
+| `RATE_LIMIT_CHAT` | `12/60` | сообщения в чат агента (`POST /api/chat`) |
+| `RATE_LIMIT_INSIGHT` | `6/60` | запуск новых и принудительных разборов |
+| `RATE_LIMIT_CLARIFY` | `10/60` | уточнения контекста компании |
+| `RATE_LIMIT_SUBMIT` | `5/300` | отправка пользовательской новости |
+| `RATE_LIMIT_SANDBOX` | `5/300` | создание компании по описанию (LLM) |
+| `RATE_LIMIT_SESSION` | `30/60` | входы и обмен Bearer-токена на cookie |
+| `RATE_LIMIT_FEEDBACK` | `30/60` | оценки и скрытия новостей |
+| `RATE_LIMIT_TEAM` | `20/60` | изменение состава и расписания команды |
+| `RATE_LIMIT_INGEST` | `2/600` | ручной запуск сбора новостей |
+| `RATE_LIMIT_GATE` / `RATE_LIMIT_GATE_BLOCK_SEC` | `6/300` / `900` | неверные попытки пароля на `/api/gate` и время блокировки IP |
+
+### изоляция в docker
+
+- **multi-stage сборка (`Dockerfile`):** `uv`, `pytest` и `python-docx` остаются на этапе сборки и не попадают в рабочий образ (группа `ocr` с `pymupdf` опциональна через `INSTALL_OCR=1/0`).
+- **non-root и read-only (`docker-compose.yml`):** процесс запускается от пользователя `alfi` (`USER alfi`), корневая ФС смонтирована в `read_only: true`, запись разрешена только в том `./server/data` и `tmpfs /tmp` (`noexec,nosuid,nodev`), сброшены все Linux capabilities (`cap_drop: [ALL]`, `no-new-privileges: true`), заданы лимиты `2 GB RAM`, `2 CPU`, `pids_limit: 256` и ротация логов (`3x10 МБ`).
+- **сеть и прод-профиль:** по умолчанию порт привязан к `127.0.0.1:8000` (безопасно за nginx/HTTPS; для прямого внешнего доступа без прокси задайте `ALFI_BIND_HOST=0.0.0.0`). для боевого запуска без демо-ручек есть оверлей `docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build`. сборка и non-root smoke-тест контейнера проверяются в GitHub Actions CI.
+
 ### реализовано в прототипе и проектные решения для прода
 
 | контур | реализовано в прототипе | целевое решение в проде |
 |---|---|---|
-| доступ и аутентификация | HttpOnly cookie + HMAC-подпись сессий, RBAC инструментов по ролям (`security.py`) | корпоративный SSO Альфа-Бизнеса, привязка к ролям ЕСИА/ДБО, закрытие демо-ручек |
-| защита данных и аудит | маскировка ИНН/телефонов/счетов, рамка «данные, не инструкции», детектор инъекций, таблицы `tool_audit` и `llm_calls` | централизованный SIEM, DLP-фильтр на шлюзе, ротация и архивация журналов |
-| сбор и хранилище | SQLite WAL, `ingest.py` с планировщиком в процессе, лексический BM25 в памяти | PostgreSQL + pgvector/FTS, выделенный воркер `ingest` и очередь разборов (Redis/Celery) |
+| доступ и аутентификация | HttpOnly/Secure cookie, раздельные HMAC-ключи, CSRF-фильтр, RBAC 6 ролей и ACL БЗ (`security.py`, `middleware.py`) | корпоративный SSO Альфа-Бизнеса, привязка к ролям ЕСИА/ДБО, закрытие демо-ручек (`docker-compose.prod.yml`) |
+| защита данных и аудит | маскировка ПД и секретов, нормализованный анти-инъектор, Output Guard, защита от SSRF/XXE, таблицы `tool_audit` и `security_events` | централизованный SIEM, сетевой DLP-фильтр на шлюзе, ротация и архивация журналов |
+| контроль нагрузки и контейнер | 12 лимитов в `.env`, дневной бюджет LLM (`120 / 450 ₽`), non-root `read_only` Docker с `cap_drop: ALL` | распределённый rate limit в Redis, балансировка между LLM-пулами, Kubernetes/OpenShift с mTLS |
+| сбор и хранилище | SQLite WAL (права `0600`), `ingest.py` с планировщиком в процессе, лексический BM25 в памяти | PostgreSQL + pgvector/FTS, выделенный воркер `ingest` и очередь разборов (Redis/Celery) |
 | отказоустойчивость | повторы с backoff, запасная модель (`qwen3.6-35b` строго `off`), кэш разборов и Exa, резервирование дневного бюджета, деградация в `demo_insight` | балансировка между несколькими LLM-пулами, circuit breaker и алертинг по p95 и доле `needs_review` |
 
 ### ограничения масштабирования и экономика
@@ -298,15 +338,19 @@ LLM_API_KEY=... .venv/bin/python -m scripts.bench --out ../docs/bench/results.js
 | `LLM_REASONING` | `false` | `false` (быстро/дёшево), `selective` (только выбранные шаги) или `true` |
 | `LLM_REASONING_EFFORT` | *(пусто)* | уровень усилия для reasoning-шагов: `low`, `medium` или `high` |
 | `LLM_REASONING_PURPOSES` | `synth,repair` | шаги для режима `selective` |
-| `EXA_API_KEY` | | ключ exa, без него только rss |
+| `EXA_API_KEY` / `EXA_PROXY` | | ключ exa (без него только rss) и опциональный HTTP(S)-прокси |
 | `SESSION_SECRET` | | подпись сессий, вне демо обязателен случайный секрет от 32 байт |
 | `ALFI_DEMO_MODE` | `0` (compose: `1`) | разрешает вход с выбором компании и роли |
 | `ADMIN_API_TOKEN` | | служебный токен для метрик и управления сбором |
 | `LLM_MAX_CONCURRENCY` / `LLM_MAX_RUB_PER_1K` | `4` / `0.5` | число параллельных вызовов и резерв в рублях за 1000 токенов |
 | `ALFI_FROZEN_NOW` | | дата ISO 8601 для воспроизводимых данных в `seed_demo.py` |
-| `SITE_PASSWORD` | | пароль на весь сайт; пусто - вход не нужен |
+| `SITE_PASSWORD` / `SITE_SECRET` | | пароль на весь сайт и отдельный секрет для `/gate`; пусто - вход не нужен |
 | `SITE_BASE` | | префикс, если приложение под путём: `/alfi` |
 | `SITE_COOKIE_TTL_H` | `168` | сколько живёт вход, часов |
+| `ALFI_BIND_HOST` / `ALFI_PORT` | `127.0.0.1` / `8000` | адрес и порт публикации Docker (`0.0.0.0` если без reverse proxy) |
+| `TRUSTED_PROXIES` | `127.0.0.1,::1,172.16.0.0/12` | доверенные прокси для `X-Forwarded-For` / `X-Forwarded-Proto` |
+| `COOKIE_SECURE` / `CSRF_PROTECT` / `ENABLE_DOCS` | `auto` / `true` / по демо | флаг `Secure`, CSRF-проверка и доступность `/docs` |
+| `RATE_LIMIT_ENABLED` / `RATE_LIMIT_*` | `true` / см. таблицу выше | включение и настройка 12 лимитов запросов в формате `MAX/ОКНО` |
 | `BUDGET_SOFT_RUB` / `BUDGET_HARD_RUB` | `120` / `450` | дневные пороги (под лимит шлюза 600 ₽/день) |
 | `INGEST_INTERVAL_MIN` | `60` | автосбор, `0` выключает |
 | `INGEST_USE_EXA` | `true` | искать через exa |
@@ -314,7 +358,7 @@ LLM_API_KEY=... .venv/bin/python -m scripts.bench --out ../docs/bench/results.js
 
 ## api
 
-схема в [docs/api/openapi.json](docs/api/openapi.json), swagger на `/docs`. браузер получает HttpOnly cookie `alfi_session` при входе в компанию. для программного клиента подходит `Authorization: Bearer`. при включённом `SITE_PASSWORD` форма `/gate` выдаёт отдельную cookie `alfi_gate`. выход из компании очищает только `alfi_session`.
+схема в [docs/api/openapi.json](docs/api/openapi.json), swagger на `/docs` (в проде выключается через `ENABLE_DOCS=false`). браузер получает HttpOnly cookie `alfi_session` при входе в компанию. для программного клиента подходит `Authorization: Bearer`. при включённом `SITE_PASSWORD` форма `/gate` выдаёт отдельную cookie `alfi_gate`. выход из компании очищает только `alfi_session`.
 
 | путь | что делает |
 |---|---|
@@ -327,7 +371,7 @@ LLM_API_KEY=... .venv/bin/python -m scripts.bench --out ../docs/bench/results.js
 | `POST/GET/DELETE /api/chat` | чат с помощником (поддерживает привязку `news_id` и сохранённые `refs`) |
 | `POST /api/news/submit`, `/api/feedback` | своя новость, отклик |
 | `GET /api/kb/docs`, `/api/kb/pdf/{id}` | аналитика банка |
-| `GET /api/metrics` | качество (`ready_rate`, 6 осей критика) и расходы |
+| `GET /api/metrics` | качество (`ready_rate`, 6 осей критика), расходы и сводка безопасности |
 
 лента поддерживает `ETag`: с `If-None-Match` сервер вернёт `304`, пока выдача та же. после обрыва SSE клиент продолжает поток по `run_id` с последнего события (`GET /api/runs/{run_id}/stream`). у помощников можно менять частоту и часовой пояс через `PUT /api/team/{member_id}/schedule`.
 
@@ -336,11 +380,11 @@ LLM_API_KEY=... .venv/bin/python -m scripts.bench --out ../docs/bench/results.js
 ## структура
 
 ```
-server/app/      main (тонкий http), ingest, feedback, dates, db, agent, tools, ranking, profile, team, news, search, security
-server/scripts/  bootstrap, build_db, ocr_pdfs, build_kb, bench_ranking, bench_faith, bench
-server/tests/    быстрые тесты без сети (57 тестов, включая AST-проверку разделения слоёв)
+server/app/      main (тонкий http), middleware (csp/csrf/413/rate-limit), security, gate, ingest, feedback, dates, db, agent, tools, ranking, profile, team, news, search
+server/scripts/  entrypoint.sh, bootstrap, build_db, ocr_pdfs, build_kb, bench_ranking, bench_faith, bench
+server/tests/    быстрые тесты без сети (71 тест: безопасность, лимиты, SSRF/XXE, Output Guard, AST-проверка слоёв)
 web/             index.html, css/, js/ (модули feed, insight, chat, коты на webgl)
-docs/            схемы (diagrams/), changelog-карточки (changelog/), замеры (bench/), скриншоты, openapi
+docs/            схемы (diagrams/), changelog-карточки (changelog/), слайды безопасности (security/), замеры (bench/), скриншоты, openapi
 ```
 
 ## тесты
@@ -352,7 +396,7 @@ uvx ruff@0.14.0 check app scripts tests
 uv run pytest -q -W error
 ```
 
-github actions запускает проверки для push и pull request, проверяет синтаксис js в `web/` и компилирует python. покрытие тестов: подпись сессий, маскировка пд, защита от инъекций, доступ по роли, json от модели, проверка цитат, валидация дат и парсер чисел, консистентный сброс кэша, ранжирование, `needs_review` + URL доп. источников, чат по `news_id` + уточнения `user:*` и AST-проверка разделения слоёв `main.py`.
+github actions запускает проверки для push и pull request: синтаксис js в `web/`, компиляцию python, `ruff`, `pytest -W error` и сборку + non-root smoke-тест Docker-образа. покрытие тестов: подпись и разделение ключей сессий, расширенная маскировка ПД и секретов, нормализованный детектор инъекций, Output Guard, SSRF/XXE-фильтры, CSRF, лимит тела 413, настраиваемые лимиты запросов и доверенные прокси, RBAC и ACL БЗ, валидация дат и парсер чисел, консистентный сброс кэша, ранжирование, `needs_review` + URL доп. источников, чат по `news_id` + уточнения `user:*` и AST-проверка разделения слоёв `main.py`.
 
 ## ограничения
 

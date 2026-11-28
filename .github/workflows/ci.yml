@@ -22,6 +22,9 @@ jobs:
       - uses: astral-sh/setup-uv@v6
         with:
           version: '0.12.9'
+      - name: Check uv lockfile
+        working-directory: server
+        run: uv lock --check
       - name: Install locked dependencies
         working-directory: server
         run: uv sync --locked --group dev
@@ -40,3 +43,16 @@ jobs:
           INGEST_ON_START: '0'
           INGEST_INTERVAL_MIN: '0'
         run: .venv/bin/python -m pytest -q -W error
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build hardened container image
+        run: docker build --build-arg INSTALL_OCR=0 -t alfi-ci:test .
+      - name: Smoke-test non-root user and read-only startup
+        run: |
+          test "$(docker run --rm --entrypoint id alfi-ci:test -u)" != "0"
+          docker run --rm --read-only --tmpfs /tmp:noexec,nosuid,nodev,size=32m \
+            --cap-drop=ALL --security-opt no-new-privileges:true \
+            -e ALFI_DEMO_MODE=1 --entrypoint python alfi-ci:test -c "import app.main"

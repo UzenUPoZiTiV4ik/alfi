@@ -32,8 +32,14 @@ const mount = (el, kind = 'alfi', size = 128) => {
   if (!el) return el;
   el.classList.add('a-ava');
   const src = avatarSrc(kind, size);
-  if (src) el.innerHTML = `<img src="${src}" alt="" width="${size}" height="${size}">`;
-  else { el.classList.add('a-ava--dot'); el.style.setProperty('--c', furOf(kind)); }
+  if (src && src.startsWith('data:image/')) {
+    const img = document.createElement('img');
+    img.src = src;
+    img.alt = '';
+    img.width = size;
+    img.height = size;
+    el.replaceChildren(img);
+  } else { el.classList.add('a-ava--dot'); el.style.setProperty('--c', furOf(kind)); }
   return el;
 };
 const mountAll = (root, attr, size) => $$(`[data-${attr}]`, root).forEach((el) => mount(el, agentOf(el.dataset[attr.replace(/-./g, (x) => x[1].toUpperCase())]).kind, size));

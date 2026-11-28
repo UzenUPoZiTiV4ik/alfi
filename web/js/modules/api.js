@@ -22,7 +22,13 @@ async function checkResponse(response, gen) {
   if (response.ok || response.status === 304) return;
   const error = await response.json().catch(() => ({}));
   assertCurrent(gen);
-  if (response.status === 401) document.dispatchEvent(new Event('alfi:auth'));
+  if (response.status === 401) {
+    if (error.detail === 'нужен вход на сайт') {
+      location.assign(base + '/gate');
+      throw new DOMException('Требуется вход на сайт', 'AbortError');
+    }
+    document.dispatchEvent(new Event('alfi:auth'));
+  }
   const detail = response.status === 403 ? 'Нет доступа' : error.detail;
   throw new ApiError(response.status, typeof detail === 'string' ? detail : 'Ошибка ' + response.status);
 }

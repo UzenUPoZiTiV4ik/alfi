@@ -51,7 +51,7 @@ function card(it, noBank) {
           : it.lead ? `<p class="f-lead">${esc(cut(it.lead, 220))}</p>` : ''}
         ${step || bankUrl ? `<div class="f-panel${step && bankUrl ? ' is-two' : ''}">
           ${step ? `<div class="f-panel__c"><p class="f-panel__k">Что сделать <span>вывод AI</span></p><p class="f-panel__t">${esc(step)}</p></div>` : ''}
-          ${bankUrl ? `<a class="f-panel__c f-panel__bank" href="${esc(bankUrl)}" target="_blank" rel="noopener" title="${esc(bank.doc_title)}"><p class="f-panel__k"><svg class="ic" aria-hidden="true"><use href="#i-bank"/></svg>Альфа-Банк<span>стр. ${esc(bank.page)}</span></p><p class="f-panel__q">${esc(bank.text)}</p></a>` : ''}
+          ${bankUrl ? `<a class="f-panel__c f-panel__bank" href="${esc(bankUrl)}" target="_blank" rel="noopener noreferrer" title="${esc(bank.doc_title)}"><p class="f-panel__k"><svg class="ic" aria-hidden="true"><use href="#i-bank"/></svg>Альфа-Банк<span>стр. ${esc(bank.page)}</span></p><p class="f-panel__q">${esc(bank.text)}</p></a>` : ''}
         </div>` : ''}
       </div>
       <footer class="a-card__acts f-acts">

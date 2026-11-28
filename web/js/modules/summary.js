@@ -117,7 +117,13 @@ function briefHTML() {
   const risk = list.filter((it) => inTab(it, 'risk')).length, chance = list.filter((it) => inTab(it, 'chance')).length;
   const fresh = list.filter((it) => it.published && Date.now() - new Date(it.published) < 864e5).length;
   const areas = areaStats(list), max = Math.max(1, ...areas.map((a) => a.n));
-  const deck = list.slice().sort((a, b) => (b.urgency - a.urgency) || (b.relevance - a.relevance)).slice(0, 3);
+  const KIND_PRI = { risk: 2, mixed: 1, chance: 0 };
+  const deck = list.slice().sort((a, b) =>
+    ((b.relevant === false ? 0 : 1) - (a.relevant === false ? 0 : 1))
+    || (b.urgency - a.urgency)
+    || ((KIND_PRI[b.kind] || 0) - (KIND_PRI[a.kind] || 0))
+    || (b.relevance - a.relevance)
+  ).slice(0, 3);
   S.hbDeck = deck.map((x) => x.id);
   return `
     <div class="a-hero__in a-hero__in--brief">
@@ -145,7 +151,7 @@ function briefHTML() {
 function renderHero() {
   if (!S.feed || !S.me) { heroEl.innerHTML = ''; return; }
   // При фоновом обновлении не мигаем: перерисовываем, только если что-то поменялось
-  const sig = S.items.map((it) => it.id + it.kind + it.helper + (isRead(it) ? 'r' : '') + (it.areas || []).map((a) => a.id).join('')).join() + '|' + S.gone.size + '|' + S.area + '|' + S.team.members.map((m) => m.id).join();
+  const sig = S.items.map((it) => it.id + it.kind + it.urgency + (it.relevant === false ? '0' : '1') + it.helper + (isRead(it) ? 'r' : '') + (it.areas || []).map((a) => a.id).join('')).join() + '|' + S.gone.size + '|' + S.area + '|' + S.team.members.map((m) => m.id).join();
   if (sig === S.heroSig) return;
   S.heroSig = sig;
   heroEl.dataset.mode = 'brief';
@@ -161,7 +167,7 @@ const how = $('#aHow'), howStage = $('#aHowStage'), howProg = $('#aHowProg');
 const HOW_MS = 7500;
 const H = { i: 0, el: 0, last: 0, raf: 0, paused: false, prof: null, kb: null };
 const howKey = () => `alfi:how:${S.me ? S.me.uid + ':' + S.me.role : ''}`;
-const SOURCES = ['Интерфакс', 'Коммерсантъ', 'Ведомости', 'ЦБ РФ', 'ТАСС', 'РБК', 'ПРАЙМ', 'Forbes', 'Финам', 'Банки.ру', 'Frank Media', 'Retail.ru', 'Поиск в интернете'];
+const SOURCES = ['Интерфакс', 'Коммерсантъ', 'Ведомости', 'ЦБ РФ', 'КонсультантПлюс', 'Клерк.ру', 'Право.ру', 'ТАСС', 'РБК', 'ПРАЙМ', 'Деловой Петербург', 'Финмаркет', 'Frank Media', 'Retail.ru', 'New Retail', 'CNews', 'InfraNews', 'MashNews', 'GxP News', 'Поиск в интернете'];
 const kindFor = (m) => {
   if (PEOPLE[m.id]) return PEOPLE[m.id].kind;
   const fur = /^#[0-9A-Fa-f]{6}$/.test(m.fur || '') ? m.fur.toUpperCase() : '#7A3FE0', kind = 'c-' + String(m.id).replace(/[^a-z0-9-]/gi, '') + '-' + fur.slice(1);

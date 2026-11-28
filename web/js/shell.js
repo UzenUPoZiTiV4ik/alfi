@@ -91,7 +91,8 @@
   </div>
 </header>`;
 
-  const badge = document.documentElement.dataset.badge || '9';
+  const rawBadge = String(document.documentElement.dataset.badge || '9').replace(/[^\w+.-]/g, '').slice(0, 6);
+  const badge = rawBadge || '9';
   const SIDEBAR = `
 <aside class="sidebar" id="sidebar" aria-label="Основное меню">
   <nav class="nav">

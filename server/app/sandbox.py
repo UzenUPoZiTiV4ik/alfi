@@ -78,6 +78,9 @@ def parse(text: str) -> tuple[dict, str]:
 
 def create(text: str) -> dict:
     text = re.sub(r"\s+", " ", text).strip()[:1200]
+    if security.injection_score(text):
+        security.log_event(None, "prompt_injection_sandbox", text[:200])
+        raise ValueError("Описание компании похоже на попытку изменить инструкции")
     d, how = parse(text)
     rules = _rules(text)
     code = str(d.get("okved_code") or "").strip()

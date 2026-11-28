@@ -157,10 +157,14 @@ SELLER_OF: dict[str, set[str]] = {
 
 # ---------- Доверие к источникам (0..1) ----------
 SOURCE_TRUST: dict[str, float] = {
-    "cbr": 1.0, "alfa": 1.0, "minfin": 0.98, "interfax": 0.92, "prime": 0.90,
-    "tass": 0.88, "kommersant": 0.88, "vedomosti": 0.88, "rbc": 0.85, "forbes": 0.80,
-    "finam": 0.75, "banki": 0.70, "lenta": 0.70, "frank": 0.74, "retail": 0.72,
-    "user": 0.55, "exa": 0.62,
+    "cbr": 1.0, "alfa": 1.0, "minfin": 0.98, "nalog": 0.98, "government": 0.98, "fas": 0.96,
+    "consultant": 0.94, "garant": 0.92, "interfax": 0.92, "prime": 0.90,
+    "tass": 0.88, "kommersant": 0.88, "vedomosti": 0.88, "ria": 0.86, "rg": 0.86,
+    "rbc": 0.85, "finmarket": 0.84, "pravo": 0.84, "dp": 0.82, "forbes": 0.80, "bfm": 0.80,
+    "cnews": 0.78, "tadviser": 0.78, "comnews": 0.78, "iz": 0.78,
+    "klerk": 0.76, "new_retail": 0.76, "infranews": 0.76, "seanews": 0.76, "gxpnews": 0.76, "rzd_partner": 0.76,
+    "finam": 0.75, "mashnews": 0.75, "frank": 0.74, "eprussia": 0.74, "retail": 0.72,
+    "banki": 0.70, "lenta": 0.70, "user": 0.55, "exa": 0.62,
 }
 
 # Известные домены для источников из Exa
@@ -170,7 +174,17 @@ DOMAIN_SOURCES: dict[str, tuple[str, str]] = {
     "rbc.ru": ("rbc", "РБК"), "lenta.ru": ("lenta", "Лента.ру"), "finam.ru": ("finam", "Финам"),
     "banki.ru": ("banki", "Банки.ру"), "frankmedia.ru": ("frank", "Frank Media"), "retail.ru": ("retail", "Retail.ru"),
     "alfabank.ru": ("alfa", "Альфа-Банк"), "1prime.ru": ("prime", "ПРАЙМ"), "forbes.ru": ("forbes", "Forbes"),
-    "minfin.gov.ru": ("minfin", "Минфин"),
+    "minfin.gov.ru": ("minfin", "Минфин"), "nalog.gov.ru": ("nalog", "ФНС России"),
+    "government.ru": ("government", "Правительство РФ"), "fas.gov.ru": ("fas", "ФАС России"),
+    "consultant.ru": ("consultant", "КонсультантПлюс"), "garant.ru": ("garant", "Гарант"),
+    "ria.ru": ("ria", "РИА Новости"), "rg.ru": ("rg", "Российская газета"),
+    "finmarket.ru": ("finmarket", "Финмаркет"), "pravo.ru": ("pravo", "Право.ру"),
+    "dp.ru": ("dp", "Деловой Петербург"), "bfm.ru": ("bfm", "BFM.ru"), "iz.ru": ("iz", "Известия"),
+    "cnews.ru": ("cnews", "CNews"), "tadviser.ru": ("tadviser", "TAdviser"), "comnews.ru": ("comnews", "ComNews"),
+    "klerk.ru": ("klerk", "Клерк.ру"), "new-retail.ru": ("new_retail", "New Retail"),
+    "infranews.ru": ("infranews", "InfraNews"), "seanews.ru": ("seanews", "SeaNews"),
+    "mashnews.ru": ("mashnews", "MashNews"), "gxpnews.net": ("gxpnews", "GxP News"),
+    "rzd-partner.ru": ("rzd_partner", "РЖД-Партнер"), "eprussia.ru": ("eprussia", "ЭПР"),
 }
 
 # ---------- Калибровка приоритета событий ----------

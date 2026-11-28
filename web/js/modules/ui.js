@@ -6,9 +6,16 @@ const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 // В href пускаем только http(s) и свои /api/-ссылки: тексты новостей приходят из внешних источников
 function safeUrl(value) {
-  const url = String(value || '');
-  if (url.startsWith('/api/')) return base + url;
-  return /^https?:\/\//i.test(url) ? url : '';
+  const url = String(value || '').trim();
+  if (!url || /[\u0000-\u001f\u007f\s]/.test(url)) return '';
+  if (url.startsWith('/api/')) return url.includes('..') ? '' : base + url;
+  try {
+    const parsed = new URL(url);
+    if ((parsed.protocol !== 'http:' && parsed.protocol !== 'https:') || parsed.username || parsed.password) return '';
+    return parsed.href;
+  } catch {
+    return '';
+  }
 }
 const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
 // Служебные экраны (метрики качества) видны только команде сервиса: ?debug=1

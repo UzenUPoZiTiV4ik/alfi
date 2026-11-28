@@ -118,7 +118,7 @@ MODELS = {
 # ---------- Бюджет ----------
 # Жёсткий лимит ключа 500 ₽/сутки (сброс 00:00 UTC). Мягкий порог сервиса ниже:
 # после него новые глубокие разборы не стартуют, работают кэш и правила.
-BUDGET_SOFT_RUB = float(env("BUDGET_SOFT_RUB", "120"))
+BUDGET_SOFT_RUB = float(env("BUDGET_SOFT_RUB", "400"))
 BUDGET_HARD_RUB = float(env("BUDGET_HARD_RUB", "450"))
 
 # ---------- Exa (только /search type=auto и /contents) ----------

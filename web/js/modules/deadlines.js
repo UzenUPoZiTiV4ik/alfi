@@ -492,14 +492,56 @@ function applyRange(from, to) {
 /* ---------- Фильтр по сроку рядом с поиском ---------- */
 let drop = null;
 
+/* Включение фильтра меняет ширину сразу трёх кнопок: «Срок» растёт до подписи периода, появляется крестик,
+   «Проверить свою новость» сжимается до иконки. Без анимации всё прыгает за один кадр, поэтому
+   запоминаем старые ширины и плавно доводим до новых. Поиск растягивается сам и едет следом. */
+const TOOL_MORPH_MS = 260;
+const TOOL_EASE = 'cubic-bezier(.2, .8, .2, 1)';
+
+function morphToolWidths(apply) {
+  const targets = [$('#fDateBtn'), $('#fDateX'), $('.f-tools [data-submit]')].filter(Boolean);
+  const before = targets.map((el) => (el.hidden ? 0 : el.getBoundingClientRect().width));
+  apply();
+  if (reduce) return;
+
+  targets.forEach((el, index) => {
+    const disappearing = el.hidden && before[index] > 0;
+    if (disappearing) el.hidden = false;
+    const after = disappearing ? 0 : el.getBoundingClientRect().width;
+    if (Math.abs(after - before[index]) < 1) {
+      if (disappearing) el.hidden = true;
+      return;
+    }
+    el.style.overflow = 'hidden';
+    el.style.whiteSpace = 'nowrap';
+    const animation = el.animate(
+      [{ width: `${before[index]}px`, minWidth: '0px' }, { width: `${after}px`, minWidth: '0px' }],
+      { duration: TOOL_MORPH_MS, easing: TOOL_EASE },
+    );
+    const cleanup = () => {
+      el.style.overflow = '';
+      el.style.whiteSpace = '';
+      // крестик прячем только если за время анимации фильтр не включили снова
+      if (disappearing && !S.dueFrom) el.hidden = true;
+    };
+    animation.finished.then(cleanup, cleanup);
+  });
+}
+
 function syncDateFilter() {
   const wrap = $('#fDate');
   if (!wrap) return;
   const on = Boolean(S.dueFrom);
-  wrap.classList.toggle('is-on', on);
-  $('#fDateT').textContent = on ? rangeLabel(S.dueFrom, S.dueTo) : 'Срок';
-  $('#fDateBtn').setAttribute('aria-label', on ? `Фильтр по сроку: ${rangeLabel(S.dueFrom, S.dueTo)}. Изменить` : 'Фильтр по сроку');
-  $('#fDateX').hidden = !on;
+  const label = on ? rangeLabel(S.dueFrom, S.dueTo) : 'Срок';
+  const changed = wrap.classList.contains('is-on') !== on || $('#fDateT').textContent !== label;
+  const apply = () => {
+    wrap.classList.toggle('is-on', on);
+    $('#fDateT').textContent = label;
+    $('#fDateBtn').setAttribute('aria-label', on ? `Фильтр по сроку: ${label}. Изменить` : 'Фильтр по сроку');
+    $('#fDateX').hidden = !on;
+  };
+  if (changed) morphToolWidths(apply);
+  else apply();
 }
 
 function presetsHTML() {

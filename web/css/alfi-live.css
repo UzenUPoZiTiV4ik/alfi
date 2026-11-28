@@ -575,6 +575,8 @@
   background: transparent; font-size: 14px; font-weight: 600; color: var(--ink); transition: background var(--t-fast);
 }
 .f-ask:hover { background: var(--fill); }
+/* «Задать вопрос» в правом нижнем углу карточки, слева остаётся главная кнопка разбора */
+.f-acts .f-ask { margin-left: auto; }
 .f-ask__ava { width: 26px; height: 26px; flex: 0 0 26px; }
 
 /* Окно «Как работает» одной высоты на всех шагах: сцена не растёт, пока печатается текст */
@@ -949,7 +951,8 @@ dialog:focus-visible { outline: none; }
 
 /* общие элементы */
 .b-sec { padding-top: 40px; }
-.b-h { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; font-size: 19px; line-height: 1.3; font-weight: 700; letter-spacing: -.015em; color: var(--ink); }
+/* margin-top: 0 обязателен: иначе браузер ставит h4 свои ~25px сверху и над заголовками разбора пусто */
+.b-h { display: flex; align-items: center; gap: 8px; margin-top: 0; margin-bottom: 14px; font-size: 19px; line-height: 1.3; font-weight: 700; letter-spacing: -.015em; color: var(--ink); }
 .b-text { font-size: 15px; line-height: 1.6; color: var(--text); }
 .b-text--muted { color: var(--muted); }
 .b-note { margin-top: 12px; font-size: 13px; line-height: 1.5; color: var(--muted); }

@@ -837,7 +837,7 @@ def run_insight(run: Run, force: bool = False) -> None:
         areas=", ".join(f"{k} ({v})" for k, v in AREAS.items()),
     )
     res, sr = llm.chat_json([{"role": "system", "content": synth_sys}, {"role": "user", "content": context}],
-                            role="agent", purpose="synth", run_id=run.id, max_tokens=4200, temperature=0.25, deep=True, timeout=95)
+                            role="agent", purpose="synth", run_id=run.id, max_tokens=4800, temperature=0.25, deep=True, timeout=95)
     res = normalize(res)
     run.emit("llm", "Написал разбор", {"stage": "synth", "model": sr["model"], "tokens": sr["usage"].get("completion_tokens"),
                                        "prompt_tokens": sr["usage"].get("prompt_tokens"), "cost": round(sr["cost"], 3), "ms": sr["ms"]})
@@ -1116,7 +1116,7 @@ def repair(res: dict, pool: Pool, p: dict, main_id: str, reasons: list, failed: 
     body = (fmt_ctx(pool, p, main_id, reasons) + "\n\nТЕКУЩИЙ РАЗБОР:\n" + db.j({k: v for k, v in res.items() if k in PATCHABLE})[:_DRAFT_JSON_LIMIT] +
             "\n\nЗАМЕЧАНИЯ:\n" + "\n".join(issues))
     out, _ = llm.chat_json([{"role": "system", "content": PATCH_PROMPT}, {"role": "user", "content": body}],
-                           role="agent", purpose="repair", run_id=run.id, max_tokens=2400, temperature=0.2, deep=True, timeout=90)
+                           role="agent", purpose="repair", run_id=run.id, max_tokens=3600, temperature=0.2, deep=True, timeout=90)
     patch = out.get("patch") if isinstance(out, dict) and isinstance(out.get("patch"), dict) else {}
     changed = []
     for k, v in patch.items():

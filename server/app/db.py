@@ -83,7 +83,10 @@ CREATE INDEX IF NOT EXISTS ix_clar_scope ON clarifications(uid, role, news_id);
 CREATE TABLE IF NOT EXISTS triage (
   key TEXT, news_id TEXT, data_json TEXT, created TEXT, PRIMARY KEY (key, news_id)
 );
-CREATE TABLE IF NOT EXISTS llm_reservations (id TEXT PRIMARY KEY, day TEXT NOT NULL, amount REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS llm_reservations (
+  id TEXT PRIMARY KEY, day TEXT NOT NULL, amount REAL NOT NULL,
+  worker_pid INTEGER DEFAULT 0, created REAL DEFAULT 0
+);
 CREATE INDEX IF NOT EXISTS ix_llm_res_day ON llm_reservations(day);
 CREATE TABLE IF NOT EXISTS llm_calls (
   id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT, day TEXT, purpose TEXT, model TEXT, run_id TEXT,
@@ -200,6 +203,15 @@ def init() -> None:
             if "clarification_hash" not in ins_cols:
                 connection.execute("ALTER TABLE insights ADD COLUMN clarification_hash TEXT DEFAULT ''")
             connection.execute("INSERT INTO schema_migrations(name) VALUES(?)", (migration_v2,))
+
+        migration_v3 = "llm_reservations_pid_v3"
+        if not connection.execute("SELECT 1 FROM schema_migrations WHERE name=?", (migration_v3,)).fetchone():
+            res_cols = {row[1] for row in connection.execute("PRAGMA table_info(llm_reservations)")}
+            if "worker_pid" not in res_cols:
+                connection.execute("ALTER TABLE llm_reservations ADD COLUMN worker_pid INTEGER DEFAULT 0")
+            if "created" not in res_cols:
+                connection.execute("ALTER TABLE llm_reservations ADD COLUMN created REAL DEFAULT 0")
+            connection.execute("INSERT INTO schema_migrations(name) VALUES(?)", (migration_v3,))
 
 
 def q(sql: str, args: Iterable[Any] = ()) -> list[dict]:

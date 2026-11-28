@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import re
 import threading
 import time
@@ -70,12 +71,49 @@ def spent_today() -> float:
     return float(r["s"]) if r else 0.0
 
 
+def _pid_alive(pid: int) -> bool:
+    if pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        pass
+    return True
+
+
+def _prune_stale_in_tx(connection, *, include_own_pid: bool = False, max_age_sec: float = 600.0) -> int:
+    """Удаляет зависшие брони от умерших процессов, прошлых дней или старше max_age_sec."""
+    cur_day = today()
+    now_ts = time.time()
+    own_pid = os.getpid()
+    rows = connection.execute("SELECT id, day, worker_pid, created FROM llm_reservations").fetchall()
+    dead_ids = []
+    for row in rows:
+        rid, rday, pid, created = row["id"], row["day"], int(row["worker_pid"] or 0), float(row["created"] or 0.0)
+        stale_day = rday < cur_day
+        stale_age = created <= 0.0 or (now_ts - created) > max_age_sec
+        dead_pid = (pid <= 0) or (include_own_pid and pid == own_pid) or (not _pid_alive(pid))
+        if stale_day or stale_age or dead_pid:
+            dead_ids.append(rid)
+    if dead_ids:
+        connection.executemany("DELETE FROM llm_reservations WHERE id=?", [(rid,) for rid in dead_ids])
+    return len(dead_ids)
+
+
+def prune_stale_reservations(*, include_own_pid: bool = False, max_age_sec: float = 600.0) -> int:
+    with db.transaction() as connection:
+        return _prune_stale_in_tx(connection, include_own_pid=include_own_pid, max_age_sec=max_age_sec)
+
+
 def _balance(day: str) -> dict:
     return db.q1("""SELECT (SELECT COALESCE(SUM(cost_rub),0) FROM llm_calls WHERE day=?) spent,
                            (SELECT COALESCE(SUM(amount),0) FROM llm_reservations WHERE day=?) reserved""", (day, day))
 
 
 def budget_state() -> dict:
+    prune_stale_reservations()
     balance = _balance(today())
     s = balance["spent"]
     reserved = balance["reserved"]
@@ -125,10 +163,14 @@ def _reservation(body: dict, deep: bool):
         day = today()
         # BEGIN IMMEDIATE serializes admission across threads AND uvicorn workers.
         with db.transaction() as connection:
+            _prune_stale_in_tx(connection)
             balance = _balance(day)
             if balance["spent"] + balance["reserved"] + amount > ceiling:
                 raise BudgetExceeded("Недостаточно дневного бюджета для вызова")
-            connection.execute("INSERT INTO llm_reservations VALUES(?,?,?)", (claim_id, day, amount))
+            connection.execute(
+                "INSERT INTO llm_reservations(id,day,amount,worker_pid,created) VALUES(?,?,?,?,?)",
+                (claim_id, day, amount, os.getpid(), time.time()),
+            )
         try:
             yield day, amount, claim_id
         finally:

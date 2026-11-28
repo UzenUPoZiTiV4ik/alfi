@@ -8,7 +8,7 @@ import threading
 import time
 from datetime import datetime, timezone
 
-from . import config, dates, db, exa, kb, news, ranking, security
+from . import config, dates, db, exa, kb, llm, news, ranking, security
 
 
 def is_stale() -> bool:
@@ -47,6 +47,7 @@ def warm_feeds(rows: list[dict]) -> None:
 def startup() -> None:
     """Инициализация хранилища, базы знаний, прогрева лент и фонового сборщика."""
     db.init()
+    llm.prune_stale_reservations(include_own_pid=True)
     kb.ensure_loaded()
     recent = db.recent_pref_keys(limit=8)
     if recent:

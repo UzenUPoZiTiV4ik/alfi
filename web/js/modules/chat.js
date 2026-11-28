@@ -352,7 +352,7 @@ new IntersectionObserver(([e]) => { $('#aFab').hidden = e.isIntersecting; }, { t
 const fabEl = $('#aFab');
 const fabFit = (() => {
   let lastY = scrollY, down = false, t = 0;
-  const hits = (r) => $$('#aCards button, #aCards a, #fMore, #fLive button, .a-tab').some((el) => {
+  const hits = (r) => $$('#aCards button, #aCards a, #fMore, .f-tools button, .a-tab').some((el) => {
     const b = el.getBoundingClientRect();
     return b.width && b.right > r.left - 6 && b.left < r.right + 6 && b.bottom > r.top - 6 && b.top < r.bottom + 6;
   });

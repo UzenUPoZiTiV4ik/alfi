@@ -9,12 +9,6 @@
 /* Альфи · живая версия: плашка тестового режима, причины и сферы влияния на карточках,
    разбор с шагами агента, профиль, метрики, вход в демо и проверка своей новости. */
 
-/* ---------- Строка состояния ленты ---------- */
-.f-live { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin: 0 0 12px; font-size: 13px; color: var(--muted); }
-.f-live:empty { display: none; }
-.f-live__s { display: inline-flex; align-items: center; gap: 8px; }
-
-.f-live__acts { display: flex; margin-left: auto; }
 .f-spin {
   width: 14px; height: 14px; flex: 0 0 14px; border-radius: 50%; border: 2px solid var(--line-strong); border-top-color: var(--red);
   animation: f-spin .8s linear infinite;
@@ -219,8 +213,6 @@
   .x-modal__foot .btn { flex: 1; }
   .x-modal__title { font-size: 20px; }
   .p-bars p { grid-template-columns: minmax(90px, 1fr) minmax(50px, 1fr) 60px; }
-  .f-live__acts { margin-left: 0; width: 100%; }
-  .f-live__acts .btn { flex: 1 1 auto; }
 }
 @media (max-width: 600px) {
 
@@ -535,8 +527,6 @@
 .f-lnk { display: inline-flex; align-items: center; gap: 5px; height: 30px; padding: 0 8px; border-radius: 8px; font-size: 13px; font-weight: 600; color: var(--muted); }
 .f-lnk:hover { background: var(--fill); color: var(--ink); }
 .f-lnk:disabled { opacity: .5; }
-.f-live { justify-content: space-between; margin-bottom: 10px; }
-.f-live__acts { gap: 2px; }
 @media (max-width: 600px) {
 
   .f-card .a-card__acts { flex-wrap: wrap; }
@@ -619,10 +609,10 @@
 .f-ic svg { width: 18px; height: 18px; }
 .f-meta { grid-area: meta; display: flex; flex-flow: row wrap; align-items: center; gap: 4px 10px; min-width: 0; min-height: 28px; line-height: 1.3; }
 .f-badge { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 8px; border-radius: 6px; background: var(--fill); font-size: 12px; font-weight: 600; color: var(--ink); white-space: nowrap; }
-.f-badge i { width: 6px; height: 6px; border-radius: 50%; background: var(--muted-2); }
-.f-badge.is-risk i { background: var(--red); }
-.f-badge.is-chance i { background: var(--green-tag); }
-.f-badge.is-mixed i { background: var(--amber-dot); }
+/* Тип события читается по цвету самой плашки, без точки */
+.f-badge.is-risk { background: var(--red-tint); color: var(--red); }
+.f-badge.is-chance { background: var(--green-tint); color: var(--green-tag); }
+.f-badge.is-mixed { background: var(--amber-tint); color: var(--amber-ink); }
 .f-badge.is-neutral { color: var(--muted); }
 .f-badge.is-urgent { background: var(--red-tint); color: var(--red); font-weight: 700; }
 .f-meta__s { font-size: 13px; color: var(--muted); min-width: 0; }
@@ -675,6 +665,9 @@
 
 .f-acts.a-card__acts { margin-top: 16px; padding: 0; gap: 8px; }
 .f-acts .btn { --h: 40px; padding: 0 18px; }
+/* Вторичные кнопки карточки без рамки, серой заливкой на белом */
+.f-acts .btn--secondary { background: var(--bg); box-shadow: none; }
+.f-acts .btn--secondary:hover { background: var(--fill); box-shadow: none; }
 
 /* «Прочитано» */
 .f-read {
@@ -724,7 +717,7 @@
 .hb-top__t:hover { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: rgba(255, 255, 255, .4); }
 .hb-top__s { display: flex; gap: 8px; align-items: flex-start; font-size: 13.5px; line-height: 1.45; color: rgba(255, 255, 255, .82); }
 .hb-top__s .ic { width: 16px; height: 16px; flex: 0 0 16px; margin-top: 2px; color: #FF6B5F; }
-.hb-top__go { justify-self: start; height: 36px; padding: 0 16px; border-radius: 18px; background: #fff; color: var(--ink); font-size: 13.5px; font-weight: 700; transition: transform var(--t-fast); }
+.hb-top__go { justify-self: start; height: 36px; padding: 0 16px; border-radius: 12px; background: #fff; color: var(--ink); font-size: 13.5px; font-weight: 700; transition: transform var(--t-fast); }
 .hb-top__go:hover { transform: translateY(-1px); }
 
 .hb-areas { display: grid; align-content: start; gap: 6px; padding: 14px 14px 10px; border-radius: 20px; background: var(--bg); }

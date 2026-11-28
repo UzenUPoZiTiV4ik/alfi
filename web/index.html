@@ -28,6 +28,10 @@
       <symbol id="i-chart" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M5 19V9M10 19V5M15 19v-7M20 19v-4"/></g></symbol>
       <symbol id="i-hide" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 12s3-6 8.5-6c1.6 0 3 .5 4.2 1.2M20.5 12s-3 6-8.5 6c-1.6 0-3-.5-4.2-1.2"/><path d="M9.9 14.1a3 3 0 0 1 4.2-4.2M4.5 19.5l15-15"/></g></symbol>
       <symbol id="i-refresh" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M19.5 12a7.5 7.5 0 0 1-13 5.1M4.5 12a7.5 7.5 0 0 1 13-5.1"/><path d="M17.5 3.5v3.4h-3.4M6.5 20.5v-3.4h3.4"/></g></symbol>
+      <symbol id="i-search" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></g></symbol>
+      <symbol id="i-doc-check" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 3.5H8A2.5 2.5 0 0 0 5.5 6v12A2.5 2.5 0 0 0 8 20.5h8a2.5 2.5 0 0 0 2.5-2.5V8.5z"/><path d="M13.5 3.5v5h5M9.5 14l2 2 3.5-3.5"/></g></symbol>
+      <symbol id="i-arrow-right" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+      <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></symbol>
       <symbol id="i-trash" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7h14M10 7V5h4v2M7 7l.8 11.2A2 2 0 0 0 9.8 20h4.4a2 2 0 0 0 2-1.8L17 7M10.5 11v5M13.5 11v5"/></g></symbol>
       <symbol id="i-user" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="8.5" r="3.5"/><path d="M5 19.5c.8-3.6 3.6-5.5 7-5.5s6.2 1.9 7 5.5"/></g></symbol>
     </defs></svg>
@@ -52,9 +56,19 @@
                 </div>
                 <div class="a-filter" id="aFilter" hidden></div>
               </div>
-              <input type="search" class="a-input" id="aFeedQ" maxlength="200" placeholder="Найти событие" aria-label="Поиск по новостям компании">
+              <!-- Поиск и действия ленты одной полоской -->
+              <div class="f-tools">
+                <div class="f-search">
+                  <svg class="ic" aria-hidden="true"><use href="#i-search"/></svg>
+                  <input type="search" class="f-search__in" id="aFeedQ" maxlength="200" placeholder="Найти событие" aria-label="Поиск по новостям компании" aria-keyshortcuts="/">
+                  <button class="f-search__clear" id="aFeedClear" type="button" aria-label="Очистить поиск"><svg class="ic ic--xs" aria-hidden="true"><use href="#i-x"/></svg></button>
+                </div>
+                <button class="f-tool" type="button" data-submit aria-label="Проверить свою новость"><svg class="ic" aria-hidden="true"><use href="#i-doc-check"/></svg><span class="f-tool__t">Проверить свою новость</span></button>
+                <button class="f-tool f-tool--icon f-tool--soft" id="fRefresh" type="button" data-refresh aria-label="Обновить ленту" title="Обновить ленту"><svg class="ic" aria-hidden="true"><use href="#i-refresh"/></svg></button>
+              </div>
               <div id="fNotice" class="i-small" role="status"></div>
-              <div class="f-live" id="fLive" aria-live="polite"></div>
+              <!-- Статус фоновой работы только для скринридера, глазами его видно по крутящейся иконке обновления -->
+              <div class="visually-hidden" id="fLive" aria-live="polite"></div>
               <div class="a-cards" id="aCards" role="tabpanel" aria-label="Лента событий"><div class="a-empty">Загружаю ленту…</div></div>
               <button class="f-more" id="fMore" type="button" hidden>Показать ещё</button>
             </section>
@@ -65,7 +79,7 @@
             <section class="a-pet" id="aStage" aria-label="Альфи">
               <span class="a-pet__frame" aria-hidden="true"></span>
               <p class="visually-hidden" id="aStageWho" aria-live="polite">На сцене Альфи. Все темы</p>
-              <button class="a-pet__chat" id="aStageChat" type="button" aria-label="Чат с Альфи"><span class="a-pet__chat-ic" aria-hidden="true"><svg class="ic"><use href="#i-chat"/></svg></span><span class="a-pet__chat-t" aria-hidden="true">Чат</span></button>
+              <button class="a-pet__chat" id="aStageChat" type="button" aria-label="Чат с Альфи"><span class="a-pet__chat-ic" aria-hidden="true"><svg class="ic"><use href="#i-chat"/></svg></span><span class="a-pet__chat-t" aria-hidden="true">Чат</span><span class="a-pet__chat-go" aria-hidden="true"><svg class="ic"><use href="#i-arrow-right"/></svg></span></button>
             </section>
 
             <section class="a-box">

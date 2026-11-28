@@ -59,7 +59,13 @@ document.addEventListener('click', async (e) => {
   if (el('[data-metrics]')) { openMetrics(); return; }
   if (el('[data-submit]')) { $('#aSubErr').textContent = ''; modal(sub); setTimeout(() => $('#aSubTitle').focus(), 50); return; }
   if ((t = el('[data-refresh]'))) {
-    await loadFeed(true, { force: true });
+    // Иконка крутится, пока ждём ответ, чтобы нажатие было заметно
+    t.classList.add('is-loading');
+    try {
+      await loadFeed(true, { force: true });
+    } finally {
+      t.classList.remove('is-loading');
+    }
     return;
   }
   if (el('[data-how2]')) { openHow(2); return; }

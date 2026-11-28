@@ -145,21 +145,40 @@
 .a-pet.is-nogl { background: radial-gradient(40% 50% at 50% 54%, #F0291B 0 34%, transparent 35%), linear-gradient(135deg, #8E8FF2 0%, #C49DF5 55%, #F4BFE8 100%); }
 .a-pet__frame { position: absolute; inset: 10px; z-index: 1; border-radius: 18px; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .55); pointer-events: none; }
 
-/* Кнопка чата под котом: белая таблетка с красным значком, как пузырь сообщения */
+/* Кнопка чата под котом: матовое стекло с бликом сверху, форма как у кнопок Альфа-Бизнеса (скругление 12px) */
 .a-pet__chat {
+  --chat-glass-top: rgba(255, 255, 255, .86);
+  --chat-glass-bottom: rgba(255, 255, 255, .62);
   position: absolute; z-index: 2; left: 50%; bottom: 18px; translate: -50% 0;
-  display: inline-flex; align-items: center; gap: 9px; height: 46px; padding: 0 20px 0 6px; border-radius: 999px;
-  background: var(--ink); color: #fff; font-size: 15px; font-weight: 600; letter-spacing: -.01em; white-space: nowrap;
-  box-shadow: 0 12px 28px -14px rgba(40, 10, 30, .55), 0 2px 6px -2px rgba(40, 10, 30, .18);
+  display: inline-flex; align-items: center; gap: 10px; height: 48px; padding: 0 14px 0 18px; border-radius: 12px;
+  background: linear-gradient(180deg, var(--chat-glass-top) 0%, var(--chat-glass-bottom) 100%);
+  -webkit-backdrop-filter: blur(14px) saturate(1.4);
+  backdrop-filter: blur(14px) saturate(1.4);
+  color: var(--ink); font-size: 15px; font-weight: 500; white-space: nowrap;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, .95),
+    inset 0 0 0 1px rgba(255, 255, 255, .55),
+    0 14px 30px -14px rgba(40, 10, 30, .55),
+    0 2px 6px -2px rgba(40, 10, 30, .18);
   transition: transform var(--t-fast) var(--ease), box-shadow var(--t-fast), opacity var(--t) var(--ease), translate var(--t) var(--ease);
 }
 .a-pet__chat-ic {
-  display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%;
-  background: rgba(255, 255, 255, .14); color: #fff;
+  display: grid; place-items: center; color: var(--red);
   transition: transform var(--t) var(--ease);
 }
-.a-pet__chat-ic .ic { width: 18px; height: 18px; }
-.a-pet__chat:hover { background: #2B2C30; transform: translateY(-2px); }
+.a-pet__chat-ic .ic { width: 20px; height: 20px; }
+.a-pet__chat-go { display: grid; place-items: center; margin-left: 2px; opacity: .45; transition: opacity var(--t-fast), transform var(--t-fast) var(--ease); }
+.a-pet__chat-go .ic { width: 18px; height: 18px; }
+/* При наведении стекло плотнее, а стрелка чуть сдвигается, сама кнопка на месте */
+.a-pet__chat:hover { --chat-glass-top: rgba(255, 255, 255, .96); --chat-glass-bottom: rgba(255, 255, 255, .8); }
+.a-pet__chat:hover .a-pet__chat-go { opacity: .8; transform: translateX(2px); }
+/* Без размытия или с пониженной прозрачностью кнопка почти непрозрачная, чтобы текст читался */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .a-pet__chat { --chat-glass-top: rgba(255, 255, 255, .97); --chat-glass-bottom: rgba(255, 255, 255, .9); }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .a-pet__chat { --chat-glass-top: #fff; --chat-glass-bottom: #F3F4F5; }
+}
 .a-pet__chat:active { transform: scale(.97); }
 .a-pet__chat:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
 /* В панели чата кнопка лишняя: чат уже рядом */
@@ -224,6 +243,150 @@
 .a-filter { display: flex; align-items: center; gap: 8px; }
 .a-token { display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 8px 0 6px; border-radius: 999px; background: var(--ink); color: #fff; font-size: 14px; font-weight: 600; }
 .a-token__ava { width: 26px; height: 26px; }
+
+/* ---------- Поиск и действия ленты: одна полоска, белые плашки без рамок на сером, как в Альфа-Бизнесе ---------- */
+.f-tools {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.f-search {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  height: 48px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 10px 0 16px;
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--muted-2);
+  transition: box-shadow var(--t-fast), color var(--t-fast);
+}
+
+.f-search:hover {
+  box-shadow: 0 0 0 1px var(--line-strong);
+}
+
+.f-search:focus-within {
+  box-shadow: 0 0 0 2px var(--ink);
+  color: var(--ink);
+}
+
+.f-search__in {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  padding: 0;
+  background: none;
+  outline: 0;
+  font: inherit;
+  font-size: 15px;
+  color: var(--ink);
+}
+
+.f-search__in::placeholder {
+  color: var(--muted-2);
+}
+
+/* Свой крестик вместо системного, чтобы выглядел одинаково во всех браузерах */
+.f-search__in::-webkit-search-cancel-button {
+  display: none;
+}
+
+.f-search__clear {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: var(--bg);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+  transition: background var(--t-fast), color var(--t-fast);
+}
+
+.f-search__clear:hover {
+  background: var(--fill);
+  color: var(--ink);
+}
+
+/* Крестик показываем, только когда есть что стирать */
+.f-search:has(.f-search__in:not(:placeholder-shown)) .f-search__clear {
+  display: inline-flex;
+}
+
+.f-tool {
+  flex: none;
+  height: 48px;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 20px 0 16px;
+  border-radius: 12px;
+  background: var(--surface);
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--ink);
+  white-space: nowrap;
+  transition: background var(--t-fast), box-shadow var(--t-fast);
+}
+
+.f-tool:hover {
+  box-shadow: 0 0 0 1px var(--line-strong);
+}
+
+.f-tool:active {
+  background: var(--fill);
+}
+
+.f-tool--icon {
+  width: 48px;
+  padding: 0;
+  justify-content: center;
+}
+
+/* Второстепенная кнопка серая, как «Ещё» в Альфа-Бизнесе */
+.f-tool--soft {
+  background: var(--fill);
+}
+
+.f-tool--soft:hover {
+  background: var(--fill-hover);
+  box-shadow: none;
+}
+
+/* Крутим иконку, пока сервер собирает новости или ждём ответ на нажатие */
+.f-tool.is-busy .ic,
+.f-tool.is-loading .ic {
+  animation: f-tool-spin 1s linear infinite;
+}
+
+@keyframes f-tool-spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .f-tool.is-busy .ic,
+  .f-tool.is-loading .ic { animation-duration: 3s; }
+}
+
+/* На узком экране «Проверить свою новость» сжимается до иконки, чтобы полоска осталась в один ряд */
+@media (max-width: 640px) {
+  .f-tool:not(.f-tool--icon) {
+    width: 48px;
+    padding: 0;
+    justify-content: center;
+  }
+
+  .f-tool__t {
+    display: none;
+  }
+}
 .a-token .ic { opacity: .6; }
 .a-token:hover .ic { opacity: 1; }
 
@@ -283,14 +446,16 @@
 .a-team { list-style: none; margin: 0; padding: 0; }
 .a-mate {
   width: 100%; display: grid; grid-template-columns: 48px minmax(0, 1fr) auto; align-items: center; gap: 12px;
-  padding: 8px; border-radius: 16px; text-align: left; transition: background var(--t-fast);
+  padding: 8px; border-radius: 12px; text-align: left; transition: background var(--t-fast);
 }
 .a-mate:hover { background: var(--bg); }
-.a-mate[aria-pressed="true"] { background: var(--bg); box-shadow: inset 0 0 0 1px var(--line-strong); }
+/* Выбранный помощник виден по серой заливке, без обводки, как в Альфа-Бизнесе */
+.a-mate[aria-pressed="true"] { background: var(--bg); }
+.a-mate[aria-pressed="true"] .a-mate__n { background: var(--surface); }
 .a-mate__ava { width: 48px; height: 48px; transition: transform var(--t) var(--ease); }
 .a-mate__name { display: block; font-size: 15px; font-weight: 600; color: var(--ink); }
 .a-mate__sub { display: block; margin-top: 1px; font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.a-mate__n { min-width: 24px; height: 24px; padding: 0 7px; border-radius: 12px; display: grid; place-items: center; background: var(--fill); font-size: 12px; font-weight: 700; color: var(--ink); }
+.a-mate__n { min-width: 24px; height: 24px; padding: 0 7px; border-radius: 8px; display: grid; place-items: center; background: var(--bg); font-size: 12px; font-weight: 700; color: var(--ink); }
 .a-mate__n.is-hot { position: relative; }
 .a-mate__n.is-hot::after { content: ""; position: absolute; top: -1px; right: -1px; width: 8px; height: 8px; border-radius: 50%; background: var(--red); box-shadow: 0 0 0 2px var(--surface); }
 
@@ -315,12 +480,12 @@
 }
 .a-mate__x:hover { background: var(--fill); color: var(--ink); }
 
-.a-mate--new { grid-template-columns: 48px minmax(0, 1fr); margin-top: 2px; box-shadow: inset 0 0 0 1.5px var(--line-strong); }
-.a-mate--new:hover { background: var(--bg); box-shadow: inset 0 0 0 1.5px var(--ink); }
+.a-mate--new { grid-template-columns: 48px minmax(0, 1fr); margin-top: 2px; background: var(--bg); }
+.a-mate--new:hover { background: var(--fill); }
 .a-mate--new:active { scale: .995; }
 .a-mate--new .a-mate__name { color: var(--ink); }
 .a-mate--new .a-mate__sub { color: var(--muted); }
-.a-mate__ava--plus { display: grid; place-items: center; border-radius: 50%; background: var(--bg); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line); }
+.a-mate__ava--plus { display: grid; place-items: center; border-radius: 12px; background: var(--surface); color: var(--ink); }
 .a-mate__ava--plus .ic { width: 18px; height: 18px; transition: transform .22s var(--ease); }
 .a-mate--new:hover .a-mate__ava--plus .ic { transform: rotate(90deg); }
 .a-mate:active { scale: .995; }
@@ -380,7 +545,8 @@ body:has(dialog[open]) .a-fab { display: none; }
 .a-chat__ava { width: 46px; height: 46px; flex: none; }
 .a-chat__title { font-size: 17px; font-weight: 700; color: var(--ink); }
 .a-chat__st { font-size: 13px; color: var(--muted); }
-.a-chat__clear, .a-chat__x { flex: none; }
+.a-chat__clear, .a-chat__x { flex: none; border-radius: 12px; background: var(--bg); }
+.a-chat__clear:hover, .a-chat__x:hover { background: var(--fill); }
 .a-chat__log { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; }
 .a-msg { max-width: 88%; font-size: 15px; line-height: 1.45; animation: a-in .35s var(--ease-out) both; }
 .a-msg--me { align-self: flex-end; padding: 10px 14px; border-radius: 18px 18px 6px 18px; background: var(--ink); color: #fff; }
@@ -397,10 +563,13 @@ body:has(dialog[open]) .a-fab { display: none; }
 .a-typing i:nth-child(3) { animation-delay: .3s; }
 @keyframes a-dot { 30% { transform: translateY(-4px); background: var(--red); } }
 .a-chat__sugg { display: flex; gap: 6px; padding: 0 20px 12px; }
-.a-chat__sugg button { height: 34px; padding: 0 12px; border-radius: 999px; background: #fff; box-shadow: inset 0 0 0 1px var(--line-strong); font-size: 13px; font-weight: 600; color: var(--ink); transition: box-shadow var(--t-fast); }
-.a-chat__sugg button:hover { box-shadow: inset 0 0 0 1px var(--ink); }
-.a-ask--chat { margin: 0 16px 16px; height: 56px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line-strong); }
-.a-ask--chat:focus-within { box-shadow: inset 0 0 0 1.5px var(--ink); }
+.a-chat__sugg button { height: 36px; padding: 0 14px; border-radius: 10px; background: var(--bg); font-size: 13px; font-weight: 500; color: var(--ink); transition: background var(--t-fast); }
+.a-chat__sugg button:hover { background: var(--fill); }
+/* Поле чата как поиск над лентой: серое без рамки, в фокусе белое с тёмной обводкой */
+.a-ask--chat { margin: 0 16px 16px; height: 56px; padding: 6px 6px 6px 18px; border-radius: 14px; background: var(--bg); box-shadow: none; }
+.a-ask--chat:focus-within { background: var(--surface); box-shadow: 0 0 0 2px var(--ink); }
+.a-ask--chat input { font-size: 15px; }
+.a-ask--chat .a-ask__send { width: 44px; height: 44px; border-radius: 10px; }
 
 /* ---------- Адаптив ---------- */
 @media (max-width: 1240px) {

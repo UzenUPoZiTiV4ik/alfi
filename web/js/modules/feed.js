@@ -36,7 +36,7 @@ function card(it, noBank) {
       <header class="f-head">
         <span class="f-ic is-${k}" title="${esc(it.main_factor_label || '')}">${icon(it)}</span>
         <p class="f-meta">
-          ${it.urgency >= 3 ? `<span class="f-badge is-urgent">Срочно${S.tab === k ? '' : ` · ${KIND[k]}`}</span>` : S.tab === k ? '' : `<span class="f-badge is-${k}"><i aria-hidden="true"></i>${KIND[k]}</span>`}
+          ${it.urgency >= 3 ? `<span class="f-badge is-urgent">Срочно${S.tab === k ? '' : ` · ${KIND[k]}`}</span>` : S.tab === k ? '' : `<span class="f-badge is-${k}">${KIND[k]}</span>`}
           <span class="f-meta__s">${src ? `<a href="${esc(src)}" target="_blank" rel="noopener noreferrer">${esc(it.source)}</a>` : esc(it.source)}${it.n_sources > 1 ? ` <span class="f-meta__n" title="Ещё ${it.n_sources - 1} ${plural(it.n_sources - 1, 'источник', 'источника', 'источников')}">+${it.n_sources - 1}</span>` : ''}</span>
           <button class="f-lnk" type="button" data-useful="${esc(it.id)}" aria-pressed="${S.useful.has(it.id)}">${S.useful.has(it.id) ? '✓ Полезно' : 'Полезно'}</button>
           <time class="f-date" datetime="${esc(it.published || '')}">${esc(ago(it.published))}</time>${it.user ? '<span class="c-mine">ваша новость</span>' : ''}
@@ -179,18 +179,20 @@ async function swapFeed(apply) {
   if (to < from) wrap.animate([{ minHeight: from + 'px' }, { minHeight: to + 'px' }], { duration: 360, easing: 'cubic-bezier(.4,0,.2,1)' });
 }
 
-/* ---------- Строка состояния ленты: сколько отобрано, когда собрано, кнопки ---------- */
+/* ---------- Фоновая работа сервера: крутим иконку обновления и озвучиваем для скринридера ---------- */
 function renderLive() {
-  const f = S.feed; if (!f) return;
-  const st = f.stats || {}, ing = f.ingest || {};
-  // Статус работы виден, только пока сервер действительно собирает новости или оценивает их. Очередь на оценку без идущей работы не загрузка
-  const busy = f.ingest_running ? 'Обновляем ленту' : f.triage_running ? 'Альфи уточняет оценки новых событий' : '';
-  $('#fLive').innerHTML = `
-    <span class="f-live__s${busy ? ' is-busy' : ''}">${busy ? `<span class="f-pulse" aria-hidden="true"></span>${busy}` : `${ing.finished ? `Обновлено ${esc(ago(ing.finished))}` : `За ${st.days} ${plural(st.days, 'день', 'дня', 'дней')}`} · ${st.picked} из ${fmt(st.scanned)} новостей касаются компании`}</span>
-    <span class="f-live__acts">
-      <button class="f-lnk" type="button" data-refresh ><svg class="ic ic--sm"><use href="#i-refresh"/></svg>Обновить</button>
-      <button class="f-lnk" type="button" data-submit>Проверить свою новость</button>
-    </span>`;
+  const feed = S.feed;
+  if (!feed) return;
+
+  // Статус виден, только пока сервер действительно собирает новости или оценивает их. Очередь на оценку без идущей работы не загрузка
+  let busyText = '';
+  if (feed.ingest_running) busyText = 'Обновляем ленту';
+  else if (feed.triage_running) busyText = 'Альфи уточняет оценки новых событий';
+
+  const refreshButton = $('#fRefresh');
+  refreshButton.classList.toggle('is-busy', Boolean(busyText));
+  refreshButton.title = busyText || 'Обновить ленту';
+  $('#fLive').textContent = busyText;
 }
 
 let requestId = 0;
@@ -208,6 +210,7 @@ function resetFeed() {
   statusKey = '';
   $('#aCards').style.minHeight = '';
   $('#fMore').disabled = false;
+  $('#fRefresh').classList.remove('is-busy');
 }
 
 function reportFeedError(error) {
@@ -358,6 +361,27 @@ $('#aFeedQ').addEventListener('input', event => {
   clearTimeout(searchTimer);
   searchTimer = setTimeout(() => loadFeed(true), 250);
 });
+const searchInput = $('#aFeedQ');
+
+$('#aFeedClear').addEventListener('click', () => {
+  searchInput.value = '';
+  searchInput.dispatchEvent(new Event('input'));
+  searchInput.focus();
+});
+
+// «/» с любого места страницы ставит курсор в поиск, но не мешает печатать в полях и диалогах
+document.addEventListener('keydown', event => {
+  const hasModifier = event.metaKey || event.ctrlKey || event.altKey;
+  if (event.key !== '/' || hasModifier) return;
+
+  const isTyping = event.target.closest?.('input, textarea, select, [contenteditable="true"]');
+  const hasOpenDialog = document.querySelector('dialog[open]');
+  if (isTyping || hasOpenDialog) return;
+
+  event.preventDefault();
+  searchInput.focus();
+});
+
 window.addEventListener('popstate', () => {
   clearTimeout(searchTimer);
   readFilters();

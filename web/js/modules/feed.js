@@ -1,4 +1,5 @@
-import { S, isRead, visible, helperFilter, inTab, ofHelper, ofArea, FEED_STEP, byId } from './state.js';
+import { S, isRead, visible, helperFilter, inTab, ofHelper, ofArea, ofDue, FEED_STEP, byId } from './state.js';
+import { syncDateFilter, rangeLabel } from './deadlines.js';
 import { esc, cut, kindOf, safeUrl, icon, KIND, plural, ago, $, reduce, $$, fmt, toast } from './ui.js';
 import { agentOf, mount, setTeam, PEOPLE } from './people.js';
 import { markTeam, catSwap, paintWho } from './stage.js';
@@ -51,11 +52,13 @@ function card(it, noBank) {
           : it.lead ? `<p class="f-lead">${esc(cut(it.lead, 220))}</p>` : ''}
         ${step || bankUrl ? `<div class="f-panel${step && bankUrl ? ' is-two' : ''}">
           ${step ? `<div class="f-panel__c"><p class="f-panel__k">Что сделать <span>вывод AI</span></p><p class="f-panel__t">${esc(step)}</p></div>` : ''}
-          ${bankUrl ? `<a class="f-panel__c f-panel__bank" href="${esc(bankUrl)}" target="_blank" rel="noopener noreferrer" title="${esc(bank.doc_title)}"><p class="f-panel__k"><svg class="ic" aria-hidden="true"><use href="#i-bank"/></svg>Альфа-Банк<span>стр. ${esc(bank.page)}</span></p><p class="f-panel__q">${esc(bank.text)}</p></a>` : ''}
+          ${bankUrl ? `<a class="f-panel__c f-panel__bank" href="${esc(bankUrl)}" target="_blank" rel="noopener noreferrer" title="${esc(bank.doc_title)}">
+            <p class="f-panel__k"><svg class="ic" aria-hidden="true"><use href="#i-bank"/></svg>Мнение Альфа-Банка <span>стр.&nbsp;${esc(bank.page)}</span></p>
+            <p class="f-panel__q">${esc(bank.text)}</p></a>` : ''}
         </div>` : ''}
       </div>
       <footer class="a-card__acts f-acts">
-        <button class="btn ${it.has_insight || it.urgency >= 3 ? 'btn--dark' : 'btn--secondary'}" data-ins="${esc(it.id)}">${it.has_insight ? (it.insight_readiness === 'needs_review' ? 'Проверить разбор' : 'Открыть разбор') : 'Подготовить разбор'}</button>
+        <button class="btn ${it.has_insight || it.urgency >= 3 ? 'btn--dark' : 'btn--secondary'}" data-ins="${esc(it.id)}">${it.has_insight ? 'Открыть разбор' : 'Подготовить разбор'}</button>
         <button class="f-ask" data-askabout="${esc(it.id)}" data-askhelper="${esc(mate.id)}" aria-label="Задать вопрос ${mate.all ? 'Альфи' : `помощнику «${esc(mate.name)}»`} об этой новости" title="${esc(mate.all ? 'Альфи: все темы' : `Помощник «${mate.name}»: ${mate.task || mate.watch}`)}"><span class="f-ask__ava" data-ava="${esc(mate.id)}"></span><span class="f-ask__t">Задать вопрос</span><span class="f-ask__s" aria-hidden="true">Спросить</span></button>
         ${it.user || isRead(it) ? '' : `<button class="f-nope" type="button" data-nope="${esc(it.id)}" aria-label="Скрыть: не касается компании" title="Скрыть и показывать похожие реже">Не про нас</button>`}
       </footer>
@@ -104,7 +107,7 @@ function renderFeed(quiet) {
     if (!el) entering.push(fresh);
   });
   if (!list.length) {
-    wrap.insertAdjacentHTML('beforeend', S.feed ? `<div class="a-empty">${helperFilter() ? `У помощника «${esc(agentOf(S.cat).name)}» пока нет событий в этой вкладке.` : (S.tab === 'read' ? 'Прочитанных пока нет. Отмечайте новости кнопкой «Прочитано», и они соберутся здесь.' : 'Новых событий в этой вкладке нет.')}</div>` : '<div class="a-empty">Загружаем ленту…</div>');
+    wrap.insertAdjacentHTML('beforeend', S.feed && S.dueFrom ? `<div class="a-empty">Со сроком ${esc(rangeLabel(S.dueFrom, S.dueTo))} в этой вкладке событий нет. <button type="button" class="a-empty__link" id="fDateEmptyX">Снять фильтр по сроку</button></div>` : S.feed ? `<div class="a-empty">${helperFilter() ? `У помощника «${esc(agentOf(S.cat).name)}» пока нет событий в этой вкладке.` : (S.tab === 'read' ? 'Прочитанных пока нет. Отмечайте новости кнопкой «Прочитано», и они соберутся здесь.' : 'Новых событий в этой вкладке нет.')}</div>` : '<div class="a-empty">Загружаем ленту…</div>');
   }
   for (const el of wrap.querySelectorAll('[data-ava]')) if (!el.firstChild) mount(el, agentOf(el.dataset.ava).kind);
   if (animate) {
@@ -116,7 +119,7 @@ function renderFeed(quiet) {
     }
   }
   $$('.a-tab').forEach((t) => {
-    const n = S.items.filter((it) => inTab(it, t.dataset.tab) && ofHelper(it) && ofArea(it) && !S.gone.has(it.id)).length;
+    const n = S.items.filter((it) => inTab(it, t.dataset.tab) && ofHelper(it) && ofArea(it) && ofDue(it) && !S.gone.has(it.id)).length;
     t.hidden = t.dataset.tab === 'read' && S.tab !== 'read' && !S.items.some(isRead);
     t.querySelector('sup').textContent = n;
     t.setAttribute('aria-label', `${t.firstChild.textContent}, ${n}`);
@@ -129,6 +132,7 @@ function renderFeed(quiet) {
   f.hidden = !tok.length; f.innerHTML = tok.join('');
   if (helperFilter()) mount(f.querySelector('[data-tava]'), agentOf(S.cat).kind);
   if (helperFilter()) renderScheduleControl(f, agentOf(S.cat));
+  syncDateFilter();
   markTeam();
   fabFit();
 }

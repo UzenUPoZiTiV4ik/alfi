@@ -331,3 +331,8 @@ def featured() -> list[dict]:
     return [{"uid": r["uid"], "title": company_title(r), "sector": r["sector"], "sector_label": sector_label(r["sector"]),
              "revenue": r["revenue"], "revenue_label": bn(r["revenue"]), "region": r["region"],
              "fts": bool(r["fts"]), "credit": bool(r["loa"])} for r in pick]
+
+
+def demo_cases() -> list[dict]:
+    """Компании, предложенные в окне входа без поиска."""
+    return featured()[:8]

@@ -397,3 +397,244 @@ def test_critic_sees_full_news_and_full_draft_and_emits_early_draft(article, mon
     step_types = [s["type"] for s in db.q("SELECT type FROM run_steps WHERE run_id=? ORDER BY seq", (run.id,))]
     assert "draft" in step_types
     assert step_types.index("draft") < step_types.index("critic") < step_types.index("final")
+
+
+def test_kb_recency_prefers_newer_bank_forecast_and_verify_allows_skipping_bank():
+    db.exmany(
+        "INSERT INTO kb_docs(id,file,title,date,kind,pages,summary,stale,meta_json) VALUES(?,?,?,?,?,?,?,?,?)",
+        [
+            ("consumption", "c.pdf", "Потребление на пике", "2026-08-05", "macro", 3, "", 0, "{}"),
+            ("rate-11sep", "r.pdf", "Ключевая ставка ЦБ РФ: пауза на 14,0%", "2026-09-11", "macro", 2, "", 0, "{}"),
+            ("gold-aug26", "g.pdf", "Обзор рынка золота", "2026-09-07", "sector", 2, "", 0, "{}"),
+        ],
+    )
+    db.exmany(
+        "INSERT INTO kb_chunks VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+        [
+            ("bank:consumption:f8", "consumption", "forecast", 2,
+             "Прогноз Альфа-Банка: Ключевая ставка 13,5% на конец 2026 года", None, 1,
+             db.j(["rates"]), db.j([]), "neutral", "2026", "{}"),
+            ("bank:rate-11sep:f1", "rate-11sep", "forecast", 1,
+             "Прогноз Альфа-Банка: Ключевая ставка 14,0% на конец 2026 года", None, 1,
+             db.j(["rates"]), db.j([]), "neutral", "2026", "{}"),
+            ("bank:gold-aug26:t1", "gold-aug26", "thesis", 1,
+             "Мировые цены на золото выросли на фоне спроса центробанков.", None, 1,
+             db.j(["commodities"]), db.j(["metals"]), "neutral", "2026", "{}"),
+        ],
+    )
+    search.invalidate()
+    hits = search.search_kb("Прогноз ключевая ставка 2026", k=5, factors=["rates"], session={"uid": "AAA", "role": "cfo"})
+    assert len(hits) == 2
+    assert hits[0]["doc_id"] == "rate-11sep"
+    assert hits[0]["doc_date"] == "2026-09-11"
+    assert hits[0]["score"] > hits[1]["score"]
+
+    # В контексте более свежий отчёт банка идёт первым
+    pool = agent.Pool()
+    pool.add([
+        {"id": "news:n1", "kind": "news", "title": "ЦБ взял паузу на 14,0%", "text": "ЦБ сохранил ставку 14,0%."},
+        {"id": "bank:consumption:f8", "kind": "bank", "title": "Потребление на пике (2026-08-05), стр. 2",
+         "doc_date": "2026-08-05", "chunk_kind": "forecast", "stale": False, "verified": True, "text": "Ставка 13,5%."},
+        {"id": "bank:rate-11sep:f1", "kind": "bank", "title": "Ключевая ставка (2026-09-11), стр. 1",
+         "doc_date": "2026-09-11", "chunk_kind": "forecast", "stale": False, "verified": True, "text": "Ставка 14,0%."},
+    ])
+    ctx_txt = agent.fmt_ctx(pool, profile.build("AAA"), "news:n1", [])
+    assert ctx_txt.index("bank:rate-11sep:f1") < ctx_txt.index("bank:consumption:f8")
+
+    # Если аналитик осознанно не взял устаревшую аналитику банка (пустой bank_view), правило bank_used не валит проверку
+    skipped = agent.normalize({
+        "headline": "Пауза ЦБ на 14%",
+        "what_happened": {"summary": "ЦБ оставил 14%.", "facts": [{"text": "Ставка 14,0%.", "sources": ["news:n1"]}]},
+        "why_it_matters": {"text": "Кредиты компании дорогие.", "sources": ["feat:sector", "feat:region", "news:n1"]},
+        "affected_areas": [{"area": "finance", "impact": "negative", "effect": "Ставки не снижаются", "sources": ["news:n1"]},
+                           {"area": "revenue", "impact": "mixed", "effect": "Спрос сдержан", "sources": ["news:n1"]}],
+        "bank_view": {"summary": "", "points": [], "coverage": "none"},
+        "actions": [{"title": "Проверить долг", "text": "Сверить график.", "sources": ["news:n1"]}],
+    })
+    rules = {r["id"]: r for r in agent.verify(skipped, pool, "ЦБ сохранил ставку 14,0%.")}
+    assert rules["bank_used"]["ok"] is True
+
+
+def test_repair_fetches_fresher_bank_report_on_contradiction(article, monkeypatch):
+    nid = article("cb-pause", title="ЦБ РФ 11 сентября сохранил ключевую ставку 14,0%")
+    db.ex("UPDATE news SET text=? WHERE id=?", ("ЦБ РФ на заседании 11.09.2026 сохранил ключевую ставку на уровне 14,0%.", nid))
+    db.exmany(
+        "INSERT INTO kb_docs(id,file,title,date,kind,pages,summary,stale,meta_json) VALUES(?,?,?,?,?,?,?,?,?)",
+        [
+            ("consumption", "c.pdf", "Потребление на пике", "2026-08-05", "macro", 3, "", 0, "{}"),
+            ("rate-11sep", "r.pdf", "Ключевая ставка ЦБ РФ: пауза на 14,0%", "2026-09-11", "macro", 2, "", 0, "{}"),
+        ],
+    )
+    db.exmany(
+        "INSERT INTO kb_chunks VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+        [
+            ("bank:consumption:t11", "consumption", "thesis", 2,
+             "Альфа-Банк ожидает два снижения ставки до 13,5% на конец 2026 года.", None, 1,
+             db.j(["rates"]), db.j(["agro"]), "neutral", "2026", "{}"),
+            ("bank:rate-11sep:t14", "rate-11sep", "thesis", 1,
+             "После решения ЦБ 11.09.2026 Альфа-Банк обновил прогноз: ставка 14,0% до конца 2026 вместо прежних 13,5%.", None, 1,
+             db.j(["rates"]), db.j([]), "neutral", "2026", "{}"),
+        ],
+    )
+    search.invalidate()
+    monkeypatch.setattr(config, "LLM_API_KEY", "test")
+    monkeypatch.setattr(config, "INSIGHT_DEMO", "0")
+    monkeypatch.setattr(agent.llm, "reachable", lambda *a, **k: True)
+    monkeypatch.setattr(agent.llm, "budget_state", lambda: {"spent_rub": 0, "soft_rub": 120, "hard_rub": 450, "reserved_rub": 0, "deep_allowed": True})
+
+    repair_bodies = []
+    critic_calls = 0
+
+    def fake_chat_json(msgs, **kw):
+        nonlocal critic_calls
+        purpose = kw.get("purpose")
+        if purpose == "plan":
+            return {"goal": "оценить ставку", "steps": []}, {"model": "m", "cost": 0.01, "usage": {}}
+        if purpose == "synth":
+            return {
+                "headline": "Пауза ЦБ на 14,0%", "kind": "risk",
+                "what_happened": {"summary": "ЦБ сохранил 14,0%.", "facts": [{"text": "Пауза на 14,0%.", "sources": [f"news:{nid}"]}]},
+                "why_it_matters": {"text": "Кредитная нагрузка сохраняется высокой.", "sources": ["feat:sector", "feat:region", f"news:{nid}"]},
+                "affected_areas": [
+                    {"area": "finance", "impact": "negative", "effect": "Дорогое фондирование", "sources": [f"news:{nid}"]},
+                    {"area": "revenue", "impact": "mixed", "effect": "Давление на спрос", "sources": [f"news:{nid}"]},
+                ],
+                "risks": [{"title": "Стоимость долга", "text": "Ставка 14,0% держит расходы.", "sources": [f"news:{nid}"]}],
+                "opportunities": [],
+                "bank_view": {
+                    "summary": "Альфа-Банк (05.08.2026) ждёт снижения до 13,5%.",
+                    "points": [{"text": "Прогноз 13,5% на конец 2026 года.", "sources": ["bank:consumption:t11"]}],
+                    "coverage": "partial",
+                },
+                "scenarios": [{"name": "базовый", "text": "Пауза на 14,0%.", "trigger": "заседание ЦБ", "sources": [f"news:{nid}"]}],
+                "actions": [{"title": "Сверить кредиты", "text": "Оценить плавающие ставки.", "sources": [f"news:{nid}"]}],
+                "questions": [], "data_gaps": [], "confidence": 0.85,
+            }, {"model": "m", "cost": 0.04, "ms": 100, "usage": {}}
+        if purpose == "critic":
+            critic_calls += 1
+            if critic_calls == 1:
+                return {
+                    "verdict": "revise",
+                    "scores": {"grounding": 0.8, "personalization": 0.8, "depth": 0.8, "attribution": 0.7, "source_fidelity": 0.5, "no_overclaim": 0.9},
+                    "issues": [{"where": "bank_view", "problem": "устаревший прогноз 05.08.2026", "fix": "заменить или убрать"}],
+                    "contradictions": ["Прогноз Альфа-Банка от 05.08.2026 (13,5%) не сверён с решением ЦБ 11.09.2026 (14,0%)"],
+                    "missing_data": [],
+                }, {"model": "c", "cost": 0.01}
+            assert "bank:consumption:t11" not in msgs[1]["content"]
+            assert "bank:rate-11sep:t14" in msgs[1]["content"]
+            return {
+                "verdict": "ok",
+                "scores": {"grounding": 0.95, "personalization": 0.9, "depth": 0.9, "attribution": 0.95, "source_fidelity": 0.95, "no_overclaim": 0.95},
+                "issues": [], "contradictions": [], "missing_data": [],
+            }, {"model": "c", "cost": 0.01}
+        if purpose == "repair":
+            repair_bodies.append(msgs[1]["content"])
+            return {
+                "patch": {
+                    "bank_view": {
+                        "summary": "После паузы ЦБ 11.09.2026 Альфа-Банк обновил прогноз: 14,0% до конца 2026.",
+                        "points": [{"text": "Альфа-Банк обновил прогноз ставки до 14,0% до конца 2026 вместо прежних 13,5%.", "sources": ["bank:rate-11sep:t14"]}],
+                        "coverage": "full",
+                    },
+                },
+                "changed": ["bank_view"],
+            }, {"model": "m", "cost": 0.02}
+        return {}, {"model": "m", "cost": 0.0}
+
+    monkeypatch.setattr(agent.llm, "chat_json", fake_chat_json)
+    run = agent.Run("insight", "AAA", "cfo", nid)
+    agent.run_insight(run, force=True)
+
+    assert repair_bodies and "bank:rate-11sep:t14" in repair_bodies[0]
+    saved = agent.cached("AAA", "cfo", nid)
+    assert saved["readiness"] == "ready"
+    assert saved["contradictions"] == []
+    assert saved["bank_view"]["points"][0]["sources"] == ["bank:rate-11sep:t14"]
+
+
+def test_repair_second_pass_drops_conflicting_outdated_bank_analytics(article, monkeypatch):
+    nid = article("cb-oct", title="ЦБ РФ в октябре оставил ставку 14,0%")
+    db.ex("UPDATE news SET text=? WHERE id=?", ("На заседании 23.10.2026 ЦБ РФ сохранил ключевую ставку на уровне 14,0%.", nid))
+    db.ex(
+        "INSERT INTO kb_docs(id,file,title,date,kind,pages,summary,stale,meta_json) VALUES(?,?,?,?,?,?,?,?,?)",
+        ("consumption", "c.pdf", "Потребление на пике", "2026-08-05", "macro", 3, "", 0, "{}"),
+    )
+    db.ex(
+        "INSERT INTO kb_chunks VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+        ("bank:consumption:t11", "consumption", "thesis", 2,
+         "Альфа-Банк ожидает два снижения ставки до 13,5% на конец 2026 года.", None, 1,
+         db.j(["rates"]), db.j(["agro"]), "neutral", "2026", "{}"),
+    )
+    search.invalidate()
+    monkeypatch.setattr(config, "LLM_API_KEY", "test")
+    monkeypatch.setattr(config, "INSIGHT_DEMO", "0")
+    monkeypatch.setattr(agent.llm, "reachable", lambda *a, **k: True)
+    monkeypatch.setattr(agent.llm, "budget_state", lambda: {"spent_rub": 0, "soft_rub": 120, "hard_rub": 450, "reserved_rub": 0, "deep_allowed": True})
+
+    repair_calls = 0
+    repair_bodies = []
+
+    def fake_chat_json(msgs, **kw):
+        nonlocal repair_calls
+        purpose = kw.get("purpose")
+        if purpose == "plan":
+            return {"goal": "оценить ставку", "steps": []}, {"model": "m", "cost": 0.01, "usage": {}}
+        if purpose == "synth":
+            return {
+                "headline": "Ставка ЦБ 14,0%", "kind": "risk",
+                "what_happened": {"summary": "ЦБ сохранил 14,0%.", "facts": [{"text": "Ставка 14,0%.", "sources": [f"news:{nid}"]}]},
+                "why_it_matters": {"text": "Кредиты компании остаются дорогими.", "sources": ["feat:sector", "feat:region", f"news:{nid}"]},
+                "affected_areas": [
+                    {"area": "finance", "impact": "negative", "effect": "Ставка 14,0% держит расходы", "sources": [f"news:{nid}"]},
+                    {"area": "revenue", "impact": "mixed", "effect": "Охлаждение спроса", "sources": [f"news:{nid}"]},
+                ],
+                "risks": [{"title": "Долг", "text": "Высокая ставка 14,0%.", "sources": [f"news:{nid}"]}],
+                "opportunities": [],
+                "bank_view": {
+                    "summary": "Альфа-Банк от 05.08.2026 ждёт снижения до 13,5%.",
+                    "points": [{"text": "Два снижения до 13,5%.", "sources": ["bank:consumption:t11"]}],
+                    "coverage": "partial",
+                },
+                "scenarios": [{"name": "базовый", "text": "Ставка 14,0%.", "trigger": "ЦБ", "sources": [f"news:{nid}"]}],
+                "actions": [{"title": "Проверить график долга", "text": "Сверить платежи.", "sources": [f"news:{nid}"]}],
+                "questions": [], "data_gaps": [], "confidence": 0.8,
+            }, {"model": "m", "cost": 0.04, "ms": 100, "usage": {}}
+        if purpose == "critic":
+            if "bank:consumption:t11" in msgs[1]["content"]:
+                return {
+                    "verdict": "revise",
+                    "scores": {"grounding": 0.8, "personalization": 0.8, "depth": 0.8, "attribution": 0.7, "source_fidelity": 0.5, "no_overclaim": 0.9},
+                    "issues": [{"where": "bank_view", "problem": "устаревший прогноз банка от 05.08.2026", "fix": "убрать"}],
+                    "contradictions": ["Прогноз Альфа-Банка от 05.08.2026 (13,5%) противоречит решению ЦБ 23.10.2026 (14,0%)"],
+                    "missing_data": [],
+                }, {"model": "c", "cost": 0.01}
+            return {
+                "verdict": "ok",
+                "scores": {"grounding": 0.95, "personalization": 0.9, "depth": 0.9, "attribution": 0.95, "source_fidelity": 0.95, "no_overclaim": 0.95},
+                "issues": [], "contradictions": ["не должно попасть при ok"], "missing_data": [],
+            }, {"model": "c", "cost": 0.01}
+        if purpose == "repair":
+            repair_calls += 1
+            repair_bodies.append(msgs[1]["content"])
+            if repair_calls == 1:
+                # Имитируем 1-й проход, который не убрал устаревший прогноз банка
+                return {"patch": {"data_gaps": ["Нет нового отчёта банка"]}, "changed": ["data_gaps"]}, {"model": "m", "cost": 0.01}
+            # На 2-м проходе устаревший bank:consumption:t11 уже убран из контекста repair
+            assert "[bank:consumption:t11]" not in msgs[1]["content"]
+            return {
+                "patch": {"bank_view": {"summary": "", "points": [], "coverage": "none"}},
+                "changed": ["bank_view"],
+            }, {"model": "m", "cost": 0.01}
+        return {}, {"model": "m", "cost": 0.0}
+
+    monkeypatch.setattr(agent.llm, "chat_json", fake_chat_json)
+    run = agent.Run("insight", "AAA", "cfo", nid)
+    agent.run_insight(run, force=True)
+
+    assert repair_calls == 2
+    assert "УБРАТЬ устаревшую или конфликтующую аналитику банка" in repair_bodies[1]
+    saved = agent.cached("AAA", "cfo", nid)
+    assert saved["readiness"] == "ready"
+    assert saved["contradictions"] == []
+    assert saved["bank_view"] == {"summary": "", "points": [], "coverage": "none"}
+    assert "bank:consumption:t11" not in saved["sources"]

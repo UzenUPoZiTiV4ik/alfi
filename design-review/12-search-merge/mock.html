@@ -1,0 +1,357 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<style>
+  :root {
+    --red: #EF3124;
+    --ink: #0B0B0C;
+    --text: #1C1D20;
+    --muted: #6D7076;
+    --muted-2: #8E9197;
+    --bg: #F3F4F5;
+    --fill: #E6E7E9;
+    --line: #E4E5E7;
+    --line-strong: #D2D4D8;
+    --font: "Styrene A LC", "Styrene UI", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Arial, sans-serif;
+  }
+
+  * {
+    box-sizing: border-box;
+  }
+
+  body {
+    margin: 0;
+    background: #E4E5E8;
+    font-family: var(--font);
+    color: var(--text);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .sheet {
+    width: 1040px;
+    padding: 40px;
+    display: grid;
+    gap: 28px;
+  }
+
+  .shot {
+    background: var(--bg);
+    border-radius: 24px;
+    padding: 28px 36px 0;
+    overflow: hidden;
+  }
+
+  .shot__label {
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+    margin-bottom: 24px;
+  }
+
+  .shot__tag {
+    display: inline-flex;
+    align-items: center;
+    height: 24px;
+    padding: 0 10px;
+    border-radius: 8px;
+    background: var(--ink);
+    color: #fff;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: .02em;
+  }
+
+  .shot__tag--old {
+    background: var(--line-strong);
+    color: var(--text);
+  }
+
+  .shot__title {
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--ink);
+  }
+
+  .shot__note {
+    font-size: 13px;
+    color: var(--muted);
+  }
+
+  .ic {
+    width: 20px;
+    height: 20px;
+    flex: 0 0 20px;
+  }
+
+  /* Контекст: табы и верх карточки */
+  .tabs {
+    display: flex;
+    gap: 26px;
+    margin-bottom: 18px;
+  }
+
+  .tab {
+    font-size: 22px;
+    font-weight: 700;
+    letter-spacing: -.025em;
+    color: var(--muted-2);
+  }
+
+  .tab.on {
+    color: var(--ink);
+  }
+
+  .tab sup {
+    margin-left: 2px;
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: 0;
+    color: var(--muted);
+  }
+
+  .card-stub {
+    margin-top: 12px;
+    height: 64px;
+    border-radius: 20px 20px 0 0;
+    background: #fff;
+    padding: 22px 24px 0;
+    display: flex;
+    gap: 8px;
+  }
+
+  .chip {
+    height: 22px;
+    padding: 0 8px;
+    border-radius: 7px;
+    font-size: 12px;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+  }
+
+  .chip--risk {
+    background: #FDEEEC;
+    color: var(--red);
+  }
+
+  .chip--src {
+    background: var(--bg);
+    color: var(--muted);
+  }
+
+  /* ---------- Было ---------- */
+  .old-input {
+    height: 44px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: #fff;
+    padding: 0 12px;
+    display: flex;
+    align-items: center;
+    font-size: 14px;
+    color: var(--muted-2);
+  }
+
+  .old-live {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 24px;
+    margin-top: 10px;
+    font-size: 13px;
+    color: var(--muted);
+  }
+
+  .old-lnk {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 32px;
+    padding: 0 10px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--muted);
+    white-space: nowrap;
+  }
+
+  .old-lnk .ic {
+    width: 16px;
+    height: 16px;
+    flex-basis: 16px;
+  }
+
+  /* ---------- Стало: одна полоска в стиле Альфа-Бизнеса ---------- */
+  .tools {
+    display: flex;
+    gap: 8px;
+  }
+
+  .search {
+    flex: 1;
+    min-width: 0;
+    height: 48px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 0 8px 0 16px;
+    background: #fff;
+    border-radius: 12px;
+    font-size: 15px;
+    color: var(--muted-2);
+  }
+
+  .search .ic {
+    color: var(--muted-2);
+  }
+
+  .kbd {
+    margin-left: auto;
+    height: 28px;
+    min-width: 28px;
+    padding: 0 8px;
+    border-radius: 8px;
+    background: var(--bg);
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--muted-2);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .btn {
+    height: 48px;
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    padding: 0 20px 0 16px;
+    background: #fff;
+    border-radius: 12px;
+    font-size: 15px;
+    font-weight: 500;
+    color: var(--ink);
+    white-space: nowrap;
+  }
+
+  .btn--icon {
+    width: 48px;
+    padding: 0;
+    justify-content: center;
+  }
+
+  /* Второстепенная кнопка серым, как «Ещё» в референсе */
+  .btn--soft {
+    background: var(--fill);
+  }
+
+  /* Состояние фокуса, чтобы было видно, как поле живёт */
+  .search.is-focus {
+    box-shadow: 0 0 0 2px var(--ink);
+    color: var(--ink);
+  }
+
+  .search.is-focus .ic {
+    color: var(--ink);
+  }
+
+  .caret {
+    width: 1.5px;
+    height: 20px;
+    margin-left: -10px;
+    background: var(--ink);
+  }
+
+  .clear {
+    margin-left: auto;
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+    background: var(--bg);
+    color: var(--muted);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .clear .ic {
+    width: 14px;
+    height: 14px;
+    flex-basis: 14px;
+    color: var(--muted);
+  }
+
+  .state {
+    margin: 22px 0 10px;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: .04em;
+    text-transform: uppercase;
+    color: var(--muted-2);
+  }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="i-search" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></g></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M19.5 12a7.5 7.5 0 0 1-13 5.1M4.5 12a7.5 7.5 0 0 1 13-5.1"/><path d="M17.5 3.5v3.4h-3.4M6.5 20.5v-3.4h3.4"/></g></symbol>
+  <symbol id="i-doc-check" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 3.5H8A2.5 2.5 0 0 0 5.5 6v12A2.5 2.5 0 0 0 8 20.5h8a2.5 2.5 0 0 0 2.5-2.5V8.5z"/><path d="M13.5 3.5v5h5M9.5 14l2 2 3.5-3.5"/></g></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></symbol>
+</svg>
+
+<div class="sheet">
+
+  <!-- Было -->
+  <section class="shot">
+    <div class="shot__label">
+      <span class="shot__tag shot__tag--old">БЫЛО</span>
+      <span class="shot__title">Поле и строка под ним живут отдельно</span>
+    </div>
+    <div class="tabs"><span class="tab on">Все<sup>3</sup></span><span class="tab">Риски<sup>1</sup></span><span class="tab">Возможности<sup>2</sup></span></div>
+    <div class="old-input">Найти событие</div>
+    <div class="old-live">
+      <span style="max-width:480px">Сейчас лента собрана по реальным новостям, а уведомления подготовлены демо-режимом. Источник у каждой карточки указан.</span>
+      <span style="display:flex">
+        <span class="old-lnk"><svg class="ic"><use href="#i-refresh"/></svg>Обновить</span>
+        <span class="old-lnk">Проверить свою новость</span>
+      </span>
+    </div>
+    <div class="card-stub" style="border:1px solid var(--line);border-bottom:0"><span class="chip chip--risk">Риск</span><span class="chip chip--src">РБК</span></div>
+  </section>
+
+  <!-- Стало -->
+  <section class="shot">
+    <div class="shot__label">
+      <span class="shot__tag">СТАЛО</span>
+      <span class="shot__title">Одна полоска: поиск и действия рядом</span>
+      <span class="shot__note">без рамок, белые плашки на сером, как в Альфа-Бизнесе</span>
+    </div>
+    <div class="tabs"><span class="tab on">Все<sup>3</sup></span><span class="tab">Риски<sup>1</sup></span><span class="tab">Возможности<sup>2</sup></span></div>
+
+    <div class="tools">
+      <div class="search">
+        <svg class="ic"><use href="#i-search"/></svg>
+        Найти событие
+        <span class="kbd">/</span>
+      </div>
+      <span class="btn"><svg class="ic"><use href="#i-doc-check"/></svg>Проверить свою новость</span>
+      <span class="btn btn--icon btn--soft" title="Обновить ленту"><svg class="ic"><use href="#i-refresh"/></svg></span>
+    </div>
+
+    <div class="state">При вводе</div>
+    <div class="tools">
+      <div class="search is-focus">
+        <svg class="ic"><use href="#i-search"/></svg>
+        ключевая ставка<span class="caret"></span>
+        <span class="clear"><svg class="ic"><use href="#i-x"/></svg></span>
+      </div>
+      <span class="btn"><svg class="ic"><use href="#i-doc-check"/></svg>Проверить свою новость</span>
+      <span class="btn btn--icon btn--soft" title="Обновить ленту"><svg class="ic"><use href="#i-refresh"/></svg></span>
+    </div>
+
+    <div class="card-stub" style="margin-top:20px"><span class="chip chip--risk">Риск</span><span class="chip chip--src">РБК</span></div>
+  </section>
+
+</div>
+</body>
+</html>

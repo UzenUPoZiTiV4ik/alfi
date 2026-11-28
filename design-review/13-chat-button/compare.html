@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<style>
+  body {
+    margin: 0;
+    background: #E4E5E8;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .sheet {
+    display: grid;
+    grid-template-columns: repeat(4, 344px);
+    gap: 24px;
+    padding: 36px;
+    width: max-content;
+  }
+
+  .item {
+    background: #F3F4F5;
+    border-radius: 24px;
+    padding: 18px 18px 20px;
+  }
+
+  .tag {
+    display: inline-flex;
+    height: 24px;
+    padding: 0 10px;
+    align-items: center;
+    border-radius: 8px;
+    background: #0B0B0C;
+    color: #fff;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: .02em;
+  }
+
+  .tag--old {
+    background: #D2D4D8;
+    color: #1C1D20;
+  }
+
+  h3 {
+    margin: 10px 0 4px;
+    font-size: 15px;
+    color: #0B0B0C;
+  }
+
+  p {
+    margin: 0 0 14px;
+    min-height: 36px;
+    font-size: 13px;
+    line-height: 1.4;
+    color: #6D7076;
+  }
+
+  img {
+    display: block;
+    width: 100%;
+    border-radius: 24px;
+  }
+</style>
+</head>
+<body>
+<div class="sheet">
+  <div class="item">
+    <span class="tag tag--old">СЕЙЧАС</span>
+    <h3>Кнопка по центру</h3>
+    <p>Аккуратно, но маленькая и не говорит, что можно спросить</p>
+    <img src="/tmp/stage-v0.png">
+  </div>
+  <div class="item">
+    <span class="tag">ИДЕЯ 1</span>
+    <h3>Широкая кнопка со стрелкой</h3>
+    <p>Во всю ширину, как главное действие карточки. Текст "Спросить Альфи"</p>
+    <img src="/tmp/stage-v1.png">
+  </div>
+  <div class="item">
+    <span class="tag">ИДЕЯ 2</span>
+    <h3>Поле для вопроса</h3>
+    <p>Выглядит как строка чата, клик открывает чат с курсором в поле</p>
+    <img src="/tmp/stage-v2.png">
+  </div>
+  <div class="item">
+    <span class="tag">ИДЕЯ 3</span>
+    <h3>Кнопка и быстрые вопросы</h3>
+    <p>Два готовых вопроса над кнопкой, клик сразу задаёт вопрос</p>
+    <img src="/tmp/stage-v3.png">
+  </div>
+</div>
+</body>
+</html>

@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<style>
+  body {
+    margin: 0;
+    background: #E4E5E8;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .sheet {
+    display: grid;
+    grid-template-columns: repeat(2, 344px);
+    gap: 24px;
+    padding: 36px;
+    width: max-content;
+  }
+
+  .item {
+    background: #F3F4F5;
+    border-radius: 24px;
+    padding: 18px 18px 20px;
+  }
+
+  .tag {
+    display: inline-flex;
+    height: 24px;
+    padding: 0 10px;
+    align-items: center;
+    border-radius: 8px;
+    background: #0B0B0C;
+    color: #fff;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: .02em;
+  }
+
+  .tag--old {
+    background: #D2D4D8;
+    color: #1C1D20;
+  }
+
+  h3 {
+    margin: 10px 0 4px;
+    font-size: 15px;
+    color: #0B0B0C;
+  }
+
+  p {
+    margin: 0 0 14px;
+    min-height: 36px;
+    font-size: 13px;
+    line-height: 1.4;
+    color: #6D7076;
+  }
+
+  img {
+    display: block;
+    width: 100%;
+    border-radius: 24px;
+  }
+
+  /* Крупный план нижней части карточки, чтобы были видны детали кнопки */
+  .zoom {
+    margin-top: 12px;
+    height: 110px;
+    border-radius: 16px;
+    background-repeat: no-repeat;
+    background-size: 200% auto;
+    background-position: 50% 100%;
+  }
+</style>
+</head>
+<body>
+<div class="sheet">
+  <div class="item">
+    <span class="tag tag--old">СЕЙЧАС</span>
+    <h3>Как есть</h3>
+    <p>Чёрная кнопка, иконка и "Чат"</p>
+    <img src="/tmp/stage-w0.png">
+    <div class="zoom" style="background-image:url(/tmp/stage-w0.png)"></div>
+  </div>
+  <div class="item">
+    <span class="tag">ВАРИАНТ 2 + 3</span>
+    <h3>Стекло с объёмом и стрелкой</h3>
+    <p>Матовое стекло, блик сверху, лёгкий градиент, красная иконка и стрелка</p>
+    <img src="/tmp/stage-x1-0.png">
+    <div class="zoom" style="background-image:url(/tmp/stage-x1-0.png)"></div>
+  </div>
+</div>
+</body>
+</html>

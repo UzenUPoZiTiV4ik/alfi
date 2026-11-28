@@ -83,6 +83,10 @@ CREATE INDEX IF NOT EXISTS ix_clar_scope ON clarifications(uid, role, news_id);
 CREATE TABLE IF NOT EXISTS triage (
   key TEXT, news_id TEXT, data_json TEXT, created TEXT, PRIMARY KEY (key, news_id)
 );
+CREATE TABLE IF NOT EXISTS demo_feed_picks (
+  uid TEXT NOT NULL, role TEXT NOT NULL, ids_json TEXT NOT NULL, prepared TEXT NOT NULL,
+  PRIMARY KEY(uid, role)
+);
 CREATE TABLE IF NOT EXISTS llm_reservations (
   id TEXT PRIMARY KEY, day TEXT NOT NULL, amount REAL NOT NULL,
   worker_pid INTEGER DEFAULT 0, created REAL DEFAULT 0

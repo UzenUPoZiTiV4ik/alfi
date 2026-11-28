@@ -656,12 +656,13 @@
 .f-panel__k { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: var(--muted); }
 .f-panel__k .ic { width: 14px; height: 14px; color: var(--muted); }
 .f-panel__k span { margin-left: auto; font-weight: 500; color: var(--muted-2); }
-.f-panel__bank .f-panel__k { color: var(--text); }
 .f-panel__t { font-size: 14px; line-height: 1.4; font-weight: 600; color: var(--ink); }
 .f-panel__q { font-size: 13.5px; line-height: 1.45; color: var(--text); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.f-panel__bank { transition: background var(--t-fast); }
-.f-panel__bank:hover { background: #EEEFF1; }
-.f-panel__bank:hover .f-panel__q { color: var(--ink); }
+.f-panel__bank { background: var(--red-hover); color: #fff; transition: background var(--t-fast); }
+.f-panel__bank .f-panel__k, .f-panel__bank .f-panel__k .ic,
+.f-panel__bank .f-panel__k span, .f-panel__bank .f-panel__q { color: inherit; }
+.f-panel__bank:hover { background: var(--red-press); }
+.f-panel__bank:focus-visible { outline: 2px solid #fff; outline-offset: -4px; }
 
 .f-acts.a-card__acts { margin-top: 16px; padding: 0; gap: 8px; }
 .f-acts .btn { --h: 40px; padding: 0 18px; }
@@ -707,19 +708,194 @@
 
 /* Сводка: главное событие и сферы бизнеса */
 .hb { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 10px; margin-top: 16px; }
-.hb-top { align-content: start; padding: 16px 18px 16px; border-radius: 20px; background: #151517; color: #fff; }
-.hb-top__k { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 12.5px; font-weight: 600; color: rgba(255, 255, 255, .62); }
-.hb-top__ava { width: 30px; height: 30px; flex: 0 0 30px; margin: -4px 0 -4px -2px; }
-.hb-top__b { margin-left: auto; display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 7px; background: rgba(255, 107, 95, .18); color: #FF8A80; font-size: 12px; font-weight: 700; white-space: nowrap; }
-.hb-top.is-chance .hb-top__b { background: rgba(95, 207, 109, .18); color: #7EDB8A; }
-.hb-top.is-mixed .hb-top__b { background: rgba(242, 179, 61, .18); color: #F5C76A; }
-.hb-top__t { font-size: 17px; line-height: 1.3; font-weight: 700; letter-spacing: -.015em; color: #fff; text-align: left; }
-.hb-top__t:hover { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: rgba(255, 255, 255, .4); }
-.hb-top__s { display: flex; gap: 8px; align-items: flex-start; font-size: 13.5px; line-height: 1.45; color: rgba(255, 255, 255, .82); }
-.hb-top__s .ic { width: 16px; height: 16px; flex: 0 0 16px; margin-top: 2px; color: #FF6B5F; }
-.hb-top__go { justify-self: start; height: 36px; padding: 0 16px; border-radius: 12px; background: #fff; color: var(--ink); font-size: 13.5px; font-weight: 700; transition: transform var(--t-fast); }
-.hb-top__go:hover { transform: translateY(-1px); }
+/* Календарь сроков в сводке: тёмная плитка, масштаб «Месяц» или «Год» */
+.hb-cal { display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 16px 16px 12px; border-radius: 20px; background: #151517; color: #fff; }
+.hb-cal__t { font-size: 15px; line-height: 1.3; font-weight: 700; letter-spacing: -.01em; }
 
+/* Сам календарь: общий для сводки (тёмный) и фильтра ленты (светлый) */
+.dc {
+  --dc-ink: var(--ink);
+  --dc-muted: var(--muted);
+  --dc-faint: #C4C6CA;
+  --dc-has: var(--bg);
+  --dc-hover: var(--fill);
+  --dc-band: var(--fill);
+  --dc-end: var(--ink);
+  --dc-end-ink: #fff;
+  --dc-ring: rgba(11, 11, 12, .35);
+  --dc-seg: var(--bg);
+  --dc-seg-on: #fff;
+  --dc-seg-on-ink: var(--ink);
+  --dc-risk: var(--red);
+  --dc-chance: var(--green-tag);
+  --dc-mixed: #F2B33D;
+  --dc-neutral: var(--muted-2);
+  display: flex; flex-direction: column; gap: 8px; min-width: 0; color: var(--dc-ink);
+}
+.dc--dark {
+  --dc-ink: #fff;
+  --dc-muted: rgba(255, 255, 255, .55);
+  --dc-faint: rgba(255, 255, 255, .22);
+  --dc-has: rgba(255, 255, 255, .07);
+  --dc-hover: rgba(255, 255, 255, .13);
+  --dc-band: rgba(255, 255, 255, .14);
+  --dc-end: #fff;
+  --dc-end-ink: var(--ink);
+  --dc-ring: rgba(255, 255, 255, .55);
+  --dc-seg: rgba(255, 255, 255, .08);
+  --dc-seg-on: #fff;
+  --dc-seg-on-ink: var(--ink);
+  --dc-risk: #FF8A80;
+  --dc-chance: #7EDB8A;
+  --dc-mixed: #F5C76A;
+  --dc-neutral: rgba(255, 255, 255, .5);
+}
+.dc button:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.dc--dark button:focus-visible { outline-color: #fff; }
+
+.dc__head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.dc__nav { display: inline-flex; align-items: center; gap: 2px; margin-left: -6px; }
+.dc__nav button { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 9px; color: var(--dc-muted); transition: background var(--t-fast), color var(--t-fast), transform var(--t-fast); }
+.dc__nav button:not(:disabled):hover { background: var(--dc-hover); color: var(--dc-ink); }
+.dc__nav button:not(:disabled):active { transform: scale(.94); }
+.dc__nav button:disabled { opacity: .3; cursor: default; }
+.dc__nav .ic { width: 16px; height: 16px; }
+.dc__label { min-width: 116px; text-align: center; font-size: 14px; font-weight: 700; letter-spacing: -.005em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+.dc__seg { display: inline-flex; gap: 2px; padding: 3px; border-radius: 10px; background: var(--dc-seg); }
+.dc__seg button { height: 26px; padding: 0 12px; border-radius: 7px; font-size: 13px; font-weight: 600; color: var(--dc-muted); transition: background var(--t-fast), color var(--t-fast), transform var(--t-fast); }
+.dc__seg button:hover { color: var(--dc-ink); }
+.dc__seg button:active { transform: scale(.97); }
+.dc__seg button[aria-selected="true"] { background: var(--dc-seg-on); color: var(--dc-seg-on-ink); box-shadow: var(--shadow-sm); }
+
+/* месяц: дни без зазоров по горизонтали, чтобы выбранный отрезок шёл сплошной лентой */
+.dc__grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); row-gap: 2px; user-select: none; -webkit-user-select: none; }
+.dc__h { padding-bottom: 2px; text-align: center; font-size: 12px; font-weight: 600; color: var(--dc-muted); }
+.dc__d { position: relative; display: grid; place-items: center; height: 36px; color: var(--dc-muted); font-variant-numeric: tabular-nums; touch-action: none; }
+.dc__n { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 9px; font-size: 13.5px; font-weight: 500; transition: background var(--t-fast), color var(--t-fast), transform var(--t-fast); }
+.dc__d.has-items { color: var(--dc-ink); }
+.dc__d.has-items .dc__n { background: var(--dc-has); font-weight: 700; }
+.dc__d.is-out { color: var(--dc-faint); }
+.dc__d.is-out.has-items { color: var(--dc-muted); }
+.dc__d.is-past { color: var(--dc-faint); cursor: default; }
+.dc__d.is-today .dc__n { box-shadow: inset 0 0 0 1.5px var(--dc-ring); }
+.dc__d:not(:disabled):hover .dc__n { background: var(--dc-hover); }
+.dc__d:not(:disabled):active .dc__n { transform: scale(.94); }
+.dc__marks { position: absolute; left: 50%; bottom: 1px; display: flex; gap: 2px; transform: translateX(-50%); }
+.dc__marks i { width: 5px; height: 3px; border-radius: 2px; background: var(--k); }
+
+/* выбранный отрезок: лента между краями, края подсвечены целиком */
+.dc__d.is-sel { background: var(--dc-band); color: var(--dc-ink); }
+.dc__d.is-start { border-top-left-radius: 10px; border-bottom-left-radius: 10px; }
+.dc__d.is-end { border-top-right-radius: 10px; border-bottom-right-radius: 10px; }
+.dc__d.is-sel .dc__n { background: none; }
+.dc__d.is-start .dc__n, .dc__d.is-end .dc__n, .dc__d.is-start:hover .dc__n, .dc__d.is-end:hover .dc__n { background: var(--dc-end); color: var(--dc-end-ink); }
+
+.dc .is-risk { --k: var(--dc-risk); }
+.dc .is-chance { --k: var(--dc-chance); }
+.dc .is-mixed { --k: var(--dc-mixed); }
+.dc .is-neutral { --k: var(--dc-neutral); }
+
+/* год: 12 месяцев, в каждом число сроков и полоска по видам */
+.dc__grid.is-year { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
+.dc__m {
+  display: grid; grid-template-rows: auto 1fr auto; gap: 2px; min-width: 0; height: 52px; padding: 6px 9px 7px;
+  border-radius: 10px; text-align: left; color: var(--dc-muted); touch-action: none;
+  transition: background var(--t-fast), color var(--t-fast), transform var(--t-fast);
+}
+.dc__mn { font-size: 13px; line-height: 1.2; font-weight: 600; white-space: nowrap; }
+.dc__mc { min-height: 18px; font-size: 16px; line-height: 1.1; font-weight: 700; color: var(--dc-ink); font-variant-numeric: tabular-nums; }
+.dc__bar { display: block; height: 3px; }
+.dc__bar > span { display: flex; gap: 1px; height: 100%; border-radius: 2px; overflow: hidden; }
+.dc__bar i { display: block; min-width: 3px; background: var(--k); }
+.dc__m.has-items { background: var(--dc-has); color: var(--dc-ink); }
+.dc__m.is-past { color: var(--dc-faint); cursor: default; }
+.dc__m.is-today { box-shadow: inset 0 0 0 1.5px var(--dc-ring); }
+.dc__m:not(:disabled):hover { background: var(--dc-hover); }
+.dc__m:not(:disabled):active { transform: scale(.97); }
+.dc__m.is-sel { background: var(--dc-band); }
+.dc__m.is-start, .dc__m.is-end, .dc__m.is-start:hover, .dc__m.is-end:hover { background: var(--dc-end); color: var(--dc-end-ink); }
+.dc__m.is-start .dc__mc, .dc__m.is-end .dc__mc { color: var(--dc-end-ink); }
+
+.dc__sum { font-size: 13px; color: var(--dc-muted); }
+.dc.is-dragging, .dc.is-dragging * { cursor: grabbing; }
+
+/* Плашка с событиями выбранного дня или отрезка */
+.dc-pop {
+  position: absolute; z-index: 70; width: min(360px, calc(100vw - 24px)); padding: 14px 12px 12px 14px;
+  border-radius: 18px; background: var(--surface); color: var(--ink);
+  box-shadow: 0 0 0 1px rgba(11, 11, 12, .05), var(--shadow-lg);
+}
+.dc-pop__head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.dc-pop__head b { display: block; font-size: 16px; line-height: 1.3; font-weight: 700; letter-spacing: -.01em; }
+.dc-pop__head span { display: block; margin-top: 2px; font-size: 13px; line-height: 1.4; color: var(--muted); }
+.dc-pop__x { flex: none; display: grid; place-items: center; width: 32px; height: 32px; margin: -6px -4px 0 0; border-radius: 9px; color: var(--muted); transition: background var(--t-fast), color var(--t-fast); }
+.dc-pop__x:hover { background: var(--fill); color: var(--ink); }
+.dc-pop__x .ic { width: 16px; height: 16px; }
+.dc-pop__list { margin: 10px 0 0 -6px; padding: 0; list-style: none; display: grid; gap: 1px; }
+.dc-pop__list button { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 10px; width: 100%; padding: 7px 8px; border-radius: 10px; text-align: left; transition: background var(--t-fast); }
+.dc-pop__list button:hover { background: var(--bg); }
+.dc-pop__k { grid-column: 1; font-size: 12.5px; font-weight: 700; color: var(--k); }
+.dc-pop .is-risk { --k: var(--red); }
+.dc-pop .is-chance { --k: var(--green-tag); }
+.dc-pop .is-mixed { --k: var(--amber-ink); }
+.dc-pop .is-neutral { --k: var(--muted); }
+.dc-pop__tt { grid-column: 1; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 14px; line-height: 1.35; font-weight: 600; color: var(--ink); }
+.dc-pop__d { grid-column: 2; grid-row: 1 / span 2; align-self: center; font-size: 13px; font-weight: 600; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.dc-pop__rest { padding: 2px 2px 0; font-size: 13px; color: var(--muted); }
+.dc-pop__foot { display: flex; gap: 6px; margin-top: 12px; }
+.dc-pop__foot .btn { --h: 40px; padding: 0 16px; font-size: 14px; }
+.dc-pop__go { flex: 1; }
+.dc-pop__go span { margin-left: 2px; font-variant-numeric: tabular-nums; opacity: .6; }
+
+/* Фильтр по сроку рядом с поиском */
+.f-date { flex: none; display: inline-flex; }
+/* без фильтра только иконка, чтобы не сжимать поиск; с фильтром видно выбранный отрезок */
+.f-date__btn.f-tool { width: 48px; padding: 0; justify-content: center; }
+.f-date__btn .f-date__t { display: none; }
+.f-date.is-on .f-date__btn.f-tool { width: auto; padding: 0 10px 0 14px; }
+.f-date.is-on .f-date__t { display: inline; }
+.f-tools:has(.f-date.is-on) .f-tool__t { display: none; }
+.f-tools:has(.f-date.is-on) .f-tool:not(.f-tool--icon):not(.f-date__btn) { width: 48px; padding: 0; justify-content: center; }
+.f-date__btn[aria-expanded="true"] { box-shadow: 0 0 0 2px var(--ink); }
+.f-date.is-on .f-date__btn { background: var(--ink); color: #fff; border-radius: 12px 0 0 12px; padding-right: 12px; box-shadow: none; }
+.f-date__x { display: grid; place-items: center; width: 40px; height: 48px; border-radius: 0 12px 12px 0; background: var(--ink); color: rgba(255, 255, 255, .65); box-shadow: inset 1px 0 0 rgba(255, 255, 255, .14); transition: color var(--t-fast), background var(--t-fast); }
+.f-date__x:hover { color: #fff; background: #2A2B2E; }
+.f-date__x[hidden] { display: none; }
+.f-date__t { font-variant-numeric: tabular-nums; }
+
+.dc-drop {
+  position: absolute; z-index: 70; width: min(360px, calc(100vw - 24px)); padding: 12px 12px 10px;
+  border-radius: 18px; background: var(--surface); box-shadow: 0 0 0 1px rgba(11, 11, 12, .05), var(--shadow-lg);
+}
+.dc-drop__presets { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.dc-chip { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: 9px; background: var(--bg); font-size: 13px; font-weight: 600; color: var(--ink); transition: background var(--t-fast), transform var(--t-fast); }
+.dc-chip span { color: var(--muted); font-variant-numeric: tabular-nums; }
+.dc-chip:hover { background: var(--fill); }
+.dc-chip:active { transform: scale(.97); }
+.dc-chip[aria-pressed="true"] { background: var(--ink); color: #fff; }
+.dc-chip[aria-pressed="true"] span { color: rgba(255, 255, 255, .6); }
+.dc-drop__hint { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 32px; margin-top: 4px; font-size: 13px; color: var(--muted); }
+.dc-drop__hint button { font-size: 13px; font-weight: 600; color: var(--ink); text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 3px; }
+.dc-drop__hint button:hover { text-decoration-color: var(--ink); }
+
+.a-empty__link { font: inherit; font-weight: 600; color: var(--ink); text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 3px; }
+.a-empty__link:hover { text-decoration-color: var(--ink); }
+
+@media (max-width: 640px) {
+  .f-date.is-on .f-date__t { font-size: 14px; }
+  /* с фильтром поиск уходит на свою строку, иначе от него остаётся одна лупа */
+  .f-tools:has(.f-date.is-on) { flex-wrap: wrap; }
+  .f-tools:has(.f-date.is-on) .f-search { flex: 1 1 100%; }
+  .f-tools:has(.f-date.is-on) .f-date { margin-right: auto; }
+}
+@media (max-width: 480px) {
+  .hb-cal { padding: 14px 10px 10px; }
+  .dc__label { min-width: 0; }
+  .dc[data-view="year"] .dc__head { flex-wrap: wrap; gap: 4px; }
+  .dc[data-view="year"] .dc__nav button { width: 24px; }
+  .dc__d { height: 38px; }
+}
 .hb-areas { display: grid; align-content: start; gap: 6px; padding: 14px 14px 10px; border-radius: 20px; background: var(--bg); }
 .hb-areas__h { padding: 0 4px; font-size: 13px; font-weight: 700; color: var(--ink); }
 .hb-areas ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 2px; }
@@ -743,43 +919,18 @@
 .hb-a__l { grid-area: l; white-space: normal; }
 .hb-a__n { grid-area: n; gap: 8px; }
 .hb-a__bar { grid-area: bar; height: 5px; }
-.hb-top { display: flex; flex-direction: column; gap: 8px; }
-.hb-top__go { align-self: flex-start; margin-top: auto; }
-/* Листание главного события: только стрелки и номер */
-.hb-top { overflow: hidden; }
-.hb-top__body { flex: 1; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-.hb-top__foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: auto; }
-.hb-top__foot .hb-top__go { margin-top: 0; }
-.hb-top__nav { display: inline-flex; align-items: center; gap: 2px; margin-right: -6px; }
-.hb-top__nav button { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; color: rgba(255, 255, 255, .72); transition: background var(--t-fast), color var(--t-fast); }
-.hb-top__nav button:hover { background: rgba(255, 255, 255, .1); color: #fff; }
-.hb-top__nav button:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
-.hb-top__nav .ic { width: 16px; height: 16px; }
-.hb-top__i { min-width: 40px; text-align: center; font-size: 12px; font-weight: 600; color: rgba(255, 255, 255, .55); font-variant-numeric: tabular-nums; }
-@media (max-width: 760px) { .hb-top__nav button { width: 40px; height: 40px; } }
-.hb-top__s { margin-bottom: 8px; }
 
 /* Диалог получает фокус сам (autofocus), без рамки: рамка появится на первом Tab */
 dialog:focus-visible { outline: none; }
 
 .a-chat__clear[data-armed] { background: var(--red-tint); color: var(--red); }
 
-/* «Главное сейчас»: под главным ещё два важных события, чтобы плитка не пустовала */
-.hb-more { margin: 2px 0 10px; padding: 10px 0 0; list-style: none; display: grid; gap: 2px; border-top: 1px solid rgba(255, 255, 255, .12); }
-.hb-more button { display: grid; grid-template-columns: 7px minmax(0, 1fr); align-items: baseline; gap: 10px; width: 100%; padding: 5px 0; text-align: left; font-size: 13.5px; line-height: 1.4; font-weight: 600; color: rgba(255, 255, 255, .86); }
-.hb-more span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.hb-more button:hover { color: #fff; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: rgba(255, 255, 255, .4); }
-.hb-more i { width: 7px; height: 7px; border-radius: 50%; background: #FF6B5F; transform: translateY(-1px); }
-.hb-more .is-chance i { background: #5FCF6D; }
-.hb-more .is-mixed i { background: #F2B33D; }
-.hb-more .is-neutral i { background: rgba(255, 255, 255, .5); }
-@media (max-width: 860px) { .hb-more { display: none; } }
 
 /* Правая колонка на планшете и телефоне уходит под ленту: сцену с котом прячем, чат открывает плавающий Альфи */
 @media (max-width: 1024px) { .a-pet { display: none; } .a-side { position: static; } }
 
 @media (prefers-reduced-motion: reduce) {
-  .a-typing i, .a-fab, .a-msg, .a-card.is-flash, .hb-more i { animation: none; }
+  .a-typing i, .a-fab, .a-msg, .a-card.is-flash { animation: none; }
 }
 
 /* ======================================================================
@@ -916,8 +1067,9 @@ a.b-trust__i .ic { width: 13px; height: 13px; color: var(--muted); }
 .b-doc summary:focus-visible, .b-doc button:focus-visible, .b-doc a:focus-visible, .r-pop:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; border-radius: 6px; }
 .r-pop:focus:not(:focus-visible) { outline: none; }
 
-/* сборка разбора: этапы полосой и контур будущего брифа */
-.b-run { padding-top: 28px; }
+/* Сборка разбора: рабочий лист и этапы из журнала агента */
+.x-ins .x-sheet__body[data-view^="run:"] { padding-bottom: 0; }
+.b-run { display: flex; flex-direction: column; min-height: 100%; padding-top: 28px; }
 .b-run__head { display: grid; grid-template-columns: 48px minmax(0, 1fr); align-items: center; gap: 14px; }
 .b-run__ava { position: relative; width: 48px; height: 48px; }
 .b-run__t { font-size: 16px; font-weight: 700; color: var(--ink); }
@@ -931,22 +1083,44 @@ a.b-trust__i .ic { width: 13px; height: 13px; color: var(--muted); }
 .b-run__bar .is-on i::after { width: 40%; transform: none; animation: b-ind 1.3s ease-in-out infinite; }
 .b-run__bar .is-err i { background: var(--muted-2); }
 @keyframes b-ind { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
-.b-run__s { min-height: 20px; margin-top: 14px; font-size: 14px; color: var(--muted); }
 .b-run__msg { display: grid; gap: 12px; justify-items: start; margin-top: 8px; }
-.b-run__msg[hidden], .b-run.is-stopped .b-ghost { display: none; }
-
-.b-ghost { margin-top: 36px; }
-.b-ghost i { display: block; height: 12px; border-radius: 6px; background: var(--fill); animation: b-pulse 1.6s ease-in-out infinite; }
-.b-ghost__h i { height: 24px; border-radius: 8px; }
-.b-ghost__h, .b-ghost__p { display: grid; gap: 10px; margin-top: 14px; }
-.b-ghost__p { margin-top: 20px; }
-.b-ghost__s { margin-top: 40px; }
-.b-ghost__s i { height: 16px; }
-.b-ghost__rows { margin-top: 14px; border-top: 1px solid var(--line); }
-.b-ghost__rows p { display: flex; align-items: center; min-height: 52px; border-bottom: 1px solid var(--line); }
-@keyframes b-pulse { 50% { opacity: .45; } }
+.b-run__msg[hidden], .b-run.is-stopped .ink-work { display: none; }
+.b-run__s { min-height: 20px; margin-top: 14px; font-size: 14px; color: var(--muted); }
+.ink-work { display: flex; flex: 1; flex-direction: column; }
+.ink-space { position: relative; flex: 1; min-height: 90px; }
+.ink-desk { position: absolute; inset: 0; width: 100%; height: 100%; max-height: 265px; margin: auto; }
+.ink-lines { fill: none; stroke: #b8b9b4; stroke-width: 3; stroke-linecap: round; }
+.ink-desk [data-ink] {
+  --ink-play-state: paused;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity .32s ease-in-out, visibility 0s linear .32s;
+}
+.b-run[data-cur="0"] [data-ink="0"], .b-run[data-cur="1"] [data-ink="1"],
+.b-run[data-cur="2"] [data-ink="2"], .b-run[data-cur="3"] [data-ink="3"],
+.b-run[data-cur="4"] [data-ink="4"], .b-run[data-cur="5"] [data-ink="5"] {
+  --ink-play-state: running;
+  opacity: 1;
+  visibility: visible;
+  transition-delay: 0s;
+}
+.ink-flow use { animation: ink-route 3.4s linear infinite; }
+.ink-flow use + use { animation-delay: -1.7s; }
+.ink-examine { animation: ink-examine 3.6s ease-in-out infinite alternate; }
+.ink-follow { animation: ink-follow 3.2s ease-in-out infinite alternate; }
+.ink-file { animation: ink-file 3.2s ease-in-out infinite; }
+.ink-pen, .ink-write { animation: ink-pen 3.8s ease-in-out infinite; }
+.ink-write { stroke-dasharray: 51; animation-name: ink-write; }
+.ink-desk [data-ink] * { animation-play-state: var(--ink-play-state); }
+@keyframes ink-route { from { stroke-dashoffset: 120; } to { stroke-dashoffset: 0; } }
+@keyframes ink-examine { 0%, 10% { transform: translate(-12px, -5px); } 90%, 100% { transform: translate(11px, 6px); } }
+@keyframes ink-follow { 0%, 12% { transform: translateY(0); } 42%, 58% { transform: translateY(24px); } 88%, 100% { transform: translateY(48px); } }
+@keyframes ink-file { 0%, 100% { transform: translate(0, 0); } 45%, 62% { transform: translate(-7px, 5px); } }
+@keyframes ink-pen { 0%, 10%, 100% { transform: translate(0, 0); } 65%, 80% { transform: translate(51px, 0); } 90% { transform: translate(26px, -5px); } }
+@keyframes ink-write { 0%, 10%, 100% { stroke-dashoffset: 51; } 65%, 80% { stroke-dashoffset: 0; } }
 @media (prefers-reduced-motion: reduce) {
-  .b-ghost i, .b-run__bar .is-on i::after { animation: none; }
+  .ink-desk *, .ink-desk .ink-flow use, .b-run__bar .is-on i::after { animation: none; }
+  .ink-desk [data-ink] { transition: none; }
   .x-ins .x-sheet__hd > * { transition: none; }
 }
 
@@ -976,7 +1150,6 @@ a.b-trust__i .ic { width: 13px; height: 13px; color: var(--muted); }
   .b-checks { grid-template-columns: minmax(0, 1fr); }
   .b-srcs button { flex-direction: column; gap: 2px; }
   .b-srcs small { max-width: none; text-align: left; }
-  .b-run__bar span { display: none; }
 }
 
 /* Одна главная кнопка во всём Альфи — тёмная, без свечения. Красный остаётся у бренда и срочного */
@@ -988,8 +1161,6 @@ a.b-trust__i .ic { width: 13px; height: 13px; color: var(--muted); }
 .a-chat__sugg::-webkit-scrollbar { display: none; }
 .a-chat__sugg button { flex: none; }
 .b-cover + .b-sec { padding-top: 28px; }
-/* Ошибка сборки: без полосы этапов и контура разбора */
-.b-run.is-stopped .b-run__bar, .b-run.is-stopped .b-run__s { display: none; }
 /* Мастер помощника: описание темы в две строки */
 .a-topic__w { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 /* Тач: зоны нажатия не меньше 44 px */
@@ -1041,9 +1212,6 @@ a.b-trust__i .ic { width: 13px; height: 13px; color: var(--muted); }
   }
 }
 
-/* второстепенные заголовки в две строки, а не обрыв на важном слове */
-.hb-more span { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
-.hb-more button { padding: 6px 0; }
 
 /* Чат: ответ читается блоками. Ярлык («Позиция банка», «Вывод Альфи») подписью сверху, вывод на мягкой подложке */
 .a-msg--bot .a-msg__b { line-height: 1.6; }

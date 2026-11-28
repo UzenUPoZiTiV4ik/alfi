@@ -79,6 +79,19 @@ class TriageItem(DatedItem):
     action: str = ""
     areas: list[TriageArea] = Field(default_factory=list)
     deadline_label: str = ""
+    # До какого дня компании стоит сделать первое действие (action) и почему именно тогда
+    due_date: str | None = None
+    due_note: str = ""
+
+    @field_validator("due_date", mode="before")
+    @classmethod
+    def normalize_due(cls, value):
+        return dates.normalize_effective_date(value)
+
+    @field_validator("due_note", mode="before")
+    @classmethod
+    def short_due_note(cls, value):
+        return str(value or "").strip()[:80]
 
 
 class ExtractFactor(BaseModel):
@@ -105,6 +118,54 @@ def validated(model, raw) -> dict:
         return model.model_validate(raw).model_dump()
     except ValidationError:
         return {}
+
+
+# ---------- Срок действия по событию ----------
+# Сколько дней даём на первое действие, если ни новость, ни модель не назвали срок
+DUE_DAYS_BY_URGENCY = {3: 3, 2: 14, 1: 30}
+# Сроки дальше трёх лет в календаре бесполезны: скорее всего, это дата из прошлого контекста или ошибка модели
+DUE_MAX_DAYS = 3 * 365
+
+
+def _published_day(published: str | None) -> date | None:
+    try:
+        return datetime.fromisoformat(str(published)).date() if published else None
+    except ValueError:
+        return None
+
+
+def due_for(t: dict | None, effective_date: str | None, published: str | None, urgency: int, today: date) -> dict:
+    """Дата, до которой компании стоит сделать первое действие, и откуда она взялась.
+
+    source: news - срок прямо из новости, ai - оценка модели при триаже, rule - оценка по срочности события.
+    Прошедшие даты события сроком не считаются: это уже случилось, а не дедлайн.
+    """
+    latest = today + timedelta(days=DUE_MAX_DAYS)
+    event_day = date.fromisoformat(effective_date) if effective_date else None
+    ai_value = (t or {}).get("due_date")
+    ai_day = date.fromisoformat(ai_value) if ai_value else None
+    note = (t or {}).get("due_note") or ""
+
+    if ai_day and today <= ai_day <= latest:
+        source = "news" if ai_day == event_day else "ai"
+        day = ai_day
+    elif event_day and today <= event_day <= latest:
+        source = "news"
+        day = event_day
+        note = ""
+    else:
+        # Отсчитываем от даты новости, а не от сегодня: иначе срок «через 3 дня» уезжал бы вперёд каждый день
+        start = _published_day(published) or today
+        day = max(today, start + timedelta(days=DUE_DAYS_BY_URGENCY.get(urgency, 14)))
+        source = "rule"
+        note = ""
+
+    return {
+        "due_date": day.isoformat(),
+        "due_days": (day - today).days,
+        "due_source": source,
+        "due_note": note,
+    }
 
 
 # ---------- Скоринг одной новости ----------
@@ -260,9 +321,12 @@ def areas_for(factors: list[str], p: dict, reasons: list[dict]) -> list[dict]:
 
 
 # ---------- Кандидаты ----------
-def candidates(uid: str, days: int = 5) -> list[dict]:
+def candidates(uid: str | None, days: int = 5, picks: list[str] | None = None) -> list[dict]:
     since = (now() - timedelta(days=days)).isoformat()
     visible, args = db.news_visibility_clause(uid, "n")
+    if picks is not None:
+        visible += " AND (n.id IN (SELECT value FROM json_each(?)) OR n.user_uid=?)"
+        args = (*args, db.j(picks), uid)
     rows = db.q(f"""SELECT n.id, n.url, n.title, n.text, n.source, n.source_id, n.origin, n.published, n.cluster_id, n.tags_json,
                           n.extract_json, n.user_uid,
                           (SELECT COUNT(DISTINCT m.source) FROM news m WHERE m.cluster_id = n.id
@@ -314,19 +378,12 @@ def _feed_sort_key(it: dict) -> tuple:
 
 
 # ---------- Лента ----------
-def feed(uid: str, role: str, limit: int | None = None, triage_on: bool = True, browse: bool = False) -> dict:
-    t0 = now()
-    p = profile.build(uid)
-    if not p:
-        raise KeyError(uid)
+def _select(uid: str, role: str, p: dict, pool: list[dict], states: dict, size: int, browse: bool) -> tuple[list, float]:
     w = prefs(uid, role)
     key = pkey(uid, role)
     tri = {r["news_id"]: db.unj(r["data_json"], {}) for r in db.q("SELECT news_id, data_json FROM triage WHERE key=?", (key,))}
-    ins_rows = db.q("SELECT news_id, readiness FROM insights WHERE key=?", (key,))
-    ins_map = {r["news_id"]: (r.get("readiness") or "ready") for r in ins_rows}
-    states = feedback.get_states(uid, role)
     scored = []
-    for n in candidates(uid):
+    for n in pool:
         if states.get(n["id"]) == "not_relevant":
             continue
         s = score(n, p, role, w)
@@ -348,8 +405,6 @@ def feed(uid: str, role: str, limit: int | None = None, triage_on: bool = True, 
     per_main: dict[str, int] = {}
     items = []
     skipped_irrel = []
-    size = limit or config.FEED_SIZE
-    generation = search.generation()
     for n, s in scored:
         m = s["main"] or "other"
         if n["user_uid"]:
@@ -362,17 +417,60 @@ def feed(uid: str, role: str, limit: int | None = None, triage_on: bool = True, 
         if not browse and per_main.get(m, 0) >= 4:
             continue
         per_main[m] = per_main.get(m, 0) + 1
-        items.append(card(n, s, p, best, t_raw, ins_map.get(n["id"]), role, generation))
+        items.append((n, s, t_raw))
         if not browse and len(items) >= size:
             break
     # если все публичные новости оказались relevant=False и своих нет, не оставляем ленту пустой
     if not items and skipped_irrel and not any(n["user_uid"] for n, _ in scored):
-        for n, s, t_raw in skipped_irrel[:size]:
-            items.append(card(n, s, p, best, t_raw, ins_map.get(n["id"]), role, generation))
+        items.extend(skipped_irrel[:size])
     # свои новости пользователя видны всегда, даже со слабой связью: так проверяется работа на новых данных
     for n, s in scored:
         if n["user_uid"]:
-            items.append(card(n, s, p, best, tri.get(n["id"]), ins_map.get(n["id"]), role, generation))
+            items.append((n, s, tri.get(n["id"])))
+    return items, best
+
+
+def prepare_demo_picks() -> None:
+    """Публикуем все подборки вместе. До commit читатели видят предыдущий комплект."""
+    cases = profile.demo_cases()
+    public = candidates(None) if cases else []
+    prepared = now().isoformat()
+    rows = []
+    for company in cases:
+        uid = company["uid"]
+        company_profile = profile.build(uid)
+        for role in ROLES:
+            selected, _ = _select(uid, role, company_profile, public, feedback.get_states(uid, role), config.FEED_SIZE, False)
+            if selected:
+                ids = [article["id"] for article, _, _ in selected]
+                rows.append((uid, role, db.j(ids), prepared))
+    with db.transaction() as connection:
+        connection.execute("DELETE FROM demo_feed_picks")
+        connection.executemany("INSERT INTO demo_feed_picks(uid,role,ids_json,prepared) VALUES(?,?,?,?)", rows)
+        connection.execute("UPDATE content_revision SET feed=feed+1 WHERE id=1")
+
+
+def feed(uid: str, role: str, limit: int | None = None, triage_on: bool = True, browse: bool = False,
+         use_picks: bool = False) -> dict:
+    t0 = now()
+    p = profile.build(uid)
+    if not p:
+        raise KeyError(uid)
+    picks = None
+    if use_picks:
+        row = db.q1("SELECT ids_json FROM demo_feed_picks WHERE uid=? AND role=? AND prepared>=?",
+                    (uid, role, (t0 - timedelta(days=1)).isoformat()))
+        if row:
+            picks = db.unj(row["ids_json"])
+    pool = candidates(uid, picks=picks)
+    if picks and not any(not article["user_uid"] for article in pool):
+        pool = candidates(uid)  # отобранные события уже устарели или сменился представитель кластера
+    states = feedback.get_states(uid, role)
+    selected, best = _select(uid, role, p, pool, states, limit or config.FEED_SIZE, browse)
+    ins_rows = db.q("SELECT news_id, readiness FROM insights WHERE key=?", (pkey(uid, role),))
+    ins_map = {r["news_id"]: (r.get("readiness") or "ready") for r in ins_rows}
+    generation = search.generation()
+    items = [card(n, s, p, best, tri, ins_map.get(n["id"]), role, generation) for n, s, tri in selected]
     from . import team as team_mod
     tm = team_mod.get(uid, role)
     for it in items:
@@ -424,6 +522,8 @@ def card(n: dict, s: dict, p: dict, best: float, t: dict | None, insight_readine
     has_insight = bool(insight_readiness)
     readiness = insight_readiness if isinstance(insight_readiness, str) else ("ready" if insight_readiness else None)
     default_urgency = 3 if (s["materiality"] >= 5 and s["parts"]["scope"] >= 0.75) else (2 if s["materiality"] >= 3 else 1)
+    urgency = int((t or {}).get("urgency") or default_urgency)
+    due = due_for(t, eff, n.get("published"), urgency, now().date())
     return {
         "id": n["id"], "title": n["title"], "headline": (t or {}).get("headline") or n["title"],
         "lead": ext.get("summary") or (n.get("text") or "")[:240], "url": n["url"], "source": n["source"], "source_id": n["source_id"],
@@ -433,9 +533,9 @@ def card(n: dict, s: dict, p: dict, best: float, t: dict | None, insight_readine
         "factors": [{"id": f, "label": FACTORS[f]["label"]} for f in s["factors"]],
         "sectors": [{"id": x, "label": SECTORS[x]["label"]} for x in s["sectors"] if x in SECTORS],
         "relevance": _relevance_pct(s["score"], best), "score": round(s["score"], 4), "parts": s["parts"],
-        "reasons": s["reasons"], "why": why, "urgency": int((t or {}).get("urgency") or default_urgency),
+        "reasons": s["reasons"], "why": why, "urgency": urgency,
         "action": (t or {}).get("action") or "Разобрать влияние на компанию", "effective_date": eff, "days": days,
-        "deadline_label": deadline_label, "key_facts": ext.get("key_facts") or [],
+        "deadline_label": deadline_label, **due, "key_facts": ext.get("key_facts") or [],
         "bank_refs": [{"id": r["id"], "doc_id": r["doc_id"], "doc_title": r["doc_title"], "page": r["page"], "text": r["text"],
                        "quote": r["quote"], "verified": r["quote_verified"], "url": r["url"], "date": r["doc_date"]} for r in refs],
         "areas": areas[:4], "relevant": (t or {}).get("relevant") if isinstance((t or {}).get("relevant"), bool) else None,
@@ -464,7 +564,9 @@ TRIAGE_PROMPT = """Ты AI-аналитик Альфи для руководит
 "headline":"грамотный русский заголовок до 90 символов: суть эффекта или рыночного сигнала для компании, без корявых оговорок и отрицаний","why":"1-2 предложения через конкретный признак компании (если данные по другому региону, спокойно укажи, что это индикатор тренда на рынке)",
 "relevant":true|false,"areas":[{{"id":"id сферы","impact":"positive|negative|mixed (хорошо или плохо для компании)","effect":"как именно меняется, до 90 символов"}}],
 "urgency":1-3 (3 — срочный риск или решение в ближайшие дни, 2 — важно в горизонте недели-месяца, 1 — к сведению),"action":"первое действие, до 60 символов, глаголом","effective_date":"YYYY-MM-DD если в новости есть точная дата события/срока, иначе пусто",
-"deadline_label":"короткая подпись срока, например 'с 1 января' или 'в 2026 году', иначе пусто"}}]}}"""
+"deadline_label":"короткая подпись срока, например 'с 1 января' или 'в 2026 году', иначе пусто",
+"due_date":"YYYY-MM-DD, до какого дня компании сделать action. Если в новости есть будущий срок, бери его или раньше, если к нему нужно подготовиться. Если срока нет, оцени по urgency: 3 = 1-3 дня, 2 = 1-4 недели, 1 = 1-3 месяца. Не раньше {today}",
+"due_note":"почему такой срок, до 60 символов, например 'закон вступает 1 января', иначе пусто"}}]}}"""
 
 
 def start_triage(uid: str, role: str, ids: list[str]) -> None:

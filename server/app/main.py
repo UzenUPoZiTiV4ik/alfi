@@ -169,7 +169,7 @@ def demo_companies(request: Request, q: str = Query("", max_length=80), sector: 
 def demo_templates(request: Request):
     """Для тестовой плашки: компании из данных кейса и текстовые шаблоны «свой бизнес»."""
     limit_key(security.client_ip(request), "read")
-    return {"companies": profile.featured()[:8], "texts": sandbox.TEMPLATES}
+    return {"companies": profile.demo_cases(), "texts": sandbox.TEMPLATES}
 
 
 class SandboxIn(BaseModel):
@@ -311,8 +311,8 @@ def feed_status(s: Session = Depends(session)):
 
 
 @lru_cache(maxsize=32)
-def _feed_snapshot(uid: str, role: str, browse: bool, revision: tuple):
-    return ranking.feed(uid, role, browse=browse)
+def _feed_snapshot(uid: str, role: str, browse: bool, use_picks: bool, revision: tuple):
+    return ranking.feed(uid, role, browse=browse, use_picks=use_picks)
 
 
 @app.get("/api/feed")
@@ -325,7 +325,7 @@ def get_feed(request: Request, q: str = Query("", max_length=200), offset: int =
                 status["triage_running"], status["team_selecting"])
     query = q.strip().casefold()
     browse = bool(query or offset or limit_n is not None)
-    feed = _feed_snapshot(s.uid, s.role, browse, revision)
+    feed = _feed_snapshot(s.uid, s.role, browse, config.DEMO_MODE and not query, revision)
     items = feed["items"]
     if query:
         items = search.filter_feed_items(items, q, s.uid)
@@ -559,5 +559,15 @@ def ingest_run():
     return ingest.trigger_background_ingest()
 
 
+class FreshStaticFiles(StaticFiles):
+    """Фронтенд без устаревшего кэша: ES-модули импортируются без ?v=, и без этого заголовка
+    браузер после деплоя держит старые файлы. no-cache не запрещает кэш, а заставляет сверяться по ETag (ответ 304)."""
+
+    def file_response(self, *args, **kwargs):
+        response = super().file_response(*args, **kwargs)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
 # Последний маршрут обслуживает фронтенд.
-app.mount("/", StaticFiles(directory=config.WEB_DIR, html=True), name="web")
+app.mount("/", FreshStaticFiles(directory=config.WEB_DIR, html=True), name="web")

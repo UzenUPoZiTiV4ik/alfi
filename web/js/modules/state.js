@@ -1,6 +1,6 @@
 const freshState = () => ({
   me: null, feed: null, team: null, items: [], read: new Set(), gone: new Set(), useful: new Set(),
-  q: '', area: '', areaLabel: '', cat: 'alfi', tab: 'all', hbDeck: [], hbId: '', heroSig: '',
+  q: '', area: '', areaLabel: '', cat: 'alfi', tab: 'all', dueFrom: '', dueTo: '', heroSig: '',
   loadedQuery: null, pages: [], tpls: null, chatCtx: null, runs: {}, feedbackRevision: 0, pollT: 0, etags: new Map(), feedbackPending: new Map()
 });
 const S = { ...freshState(), meta: null, sessionGen: 0, controllers: new Set() };
@@ -29,9 +29,15 @@ const inTab = (it, tab) => tab === 'read' ? isRead(it)
   : !isRead(it) && (tab === 'all' || (tab === 'risk' ? it.kind === 'risk' || it.kind === 'mixed' : it.kind === 'chance' || it.kind === 'mixed'));
 const ofHelper = (it) => !helperFilter() || it.helper === helperFilter();
 const ofArea = (it) => !S.area || (it.areas || []).some((a) => a.id === S.area);
-const visible = () => S.items.filter((it) => inTab(it, S.tab) && ofHelper(it) && ofArea(it));
+// Фильтр по сроку из календаря: срок действия события попадает в выбранный отрезок дат
+const ofDue = (it) => {
+  if (!S.dueFrom) return true;
+  const due = it.due_date || it.effective_date || '';
+  return due >= S.dueFrom && due <= S.dueTo;
+};
+const visible = () => S.items.filter((it) => inTab(it, S.tab) && ofHelper(it) && ofArea(it) && ofDue(it));
 const FEED_STEP = 24;
 
 const byId = (id) => S.items.find((it) => it.id === id);
 
-export { S, scopedController, byId, visible, saveRead, isRead, helperFilter, inTab, ofHelper, ofArea, FEED_STEP, resetGeneration, loadRead };
+export { S, scopedController, byId, visible, saveRead, isRead, helperFilter, inTab, ofHelper, ofArea, ofDue, FEED_STEP, resetGeneration, loadRead };

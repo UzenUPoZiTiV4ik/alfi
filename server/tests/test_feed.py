@@ -250,3 +250,26 @@ def test_submitted_news_never_enters_shared_pool(client, auth, article, monkeypa
     # При этом самому владельцу AAA новость видна в ленте и поиске
     assert any(it["id"] == sub_id for it in client.get("/api/feed", headers=auth("AAA")).json()["items"])
     assert any(x["news_id"] == sub_id for x in search.search_news("Приватное событие", uid="AAA"))
+
+
+def test_due_date_sources():
+    from datetime import date
+
+    today = date(2026, 11, 28)
+    # Модель назвала срок раньше даты закона: берём её оценку, причину сохраняем
+    ai = ranking.due_for({"due_date": "2026-12-20", "due_note": "подготовиться к закону"}, "2027-01-01", None, 2, today)
+    assert (ai["due_date"], ai["due_source"], ai["due_note"], ai["due_days"]) == ("2026-12-20", "ai", "подготовиться к закону", 22)
+    # Срок модели совпал с датой из новости: это срок из новости
+    assert ranking.due_for({"due_date": "2027-01-01"}, "2027-01-01", None, 2, today)["due_source"] == "news"
+    # Модели нет, но в новости будущая дата
+    assert ranking.due_for(None, "2027-01-01", None, 1, today)["due_source"] == "news"
+    # Дата события в прошлом и срока нет: оценка по срочности от даты публикации
+    rule = ranking.due_for(None, "2026-10-01", "2026-11-27T10:00:00+00:00", 2, today)
+    assert (rule["due_date"], rule["due_source"]) == ("2026-12-11", "rule")
+    # Старая новость со срочностью 3 не уходит в прошлое, а встаёт на сегодня
+    assert ranking.due_for(None, None, "2026-10-01T10:00:00+00:00", 3, today)["due_date"] == "2026-11-28"
+    # Прошедший срок модели и срок дальше трёх лет отбрасываются
+    assert ranking.due_for({"due_date": "2026-11-01"}, None, None, 1, today)["due_source"] == "rule"
+    assert ranking.due_for({"due_date": "2035-01-01"}, None, None, 1, today)["due_source"] == "rule"
+    assert ranking.TriageItem.model_validate({"i": 1, "headline": "x", "why": "y", "kind": "risk", "urgency": 2,
+                                              "relevant": True, "due_date": "2026-13-40"}).due_date is None

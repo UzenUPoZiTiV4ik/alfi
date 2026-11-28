@@ -55,6 +55,22 @@ def generation() -> tuple:
         return (_generation, db.kb_revision())
 
 
+def _kb_doc_date(raw: str | None) -> datetime | None:
+    if not raw or not isinstance(raw, str):
+        return None
+    s = raw.strip()
+    if not s:
+        return None
+    try:
+        dt = datetime.fromisoformat(s.replace("Z", "+00:00"))
+    except ValueError:
+        try:
+            dt = datetime.strptime(s[:10], "%Y-%m-%d")
+        except ValueError:
+            return None
+    return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt.astimezone(timezone.utc)
+
+
 def _kb_index() -> dict:
     global _kb
     kb.ensure_loaded()
@@ -65,7 +81,9 @@ def _kb_index() -> dict:
                                   c.stance, c.horizon, d.title doc_title, d.date doc_date, d.stale, d.meta_json
                            FROM kb_chunks c JOIN kb_docs d ON d.id=c.doc_id""")
             docs = [nlp.stems(f"{r['text']} {r['quote'] or ''} {r['doc_title']}") for r in rows]
-            _kb = {"revision": revision, "rows": rows, "bm": nlp.BM25(docs)}
+            row_dates = [_kb_doc_date(r.get("doc_date")) for r in rows]
+            newest_date = max((dt for dt, r in zip(row_dates, rows) if dt is not None and not r["stale"]), default=None)
+            _kb = {"revision": revision, "rows": rows, "bm": nlp.BM25(docs), "dates": row_dates, "newest_date": newest_date}
         return _kb
 
 
@@ -290,6 +308,13 @@ def search_kb(query: str, k: int = 8, factors: list[str] | None = None, sectors:
         rf, rs = set(db.unj(r["factors_json"], [])), set(db.unj(r["sectors_json"], []))
         s *= 1.25 if r["kind"] == "thesis" else (1.1 if r["kind"] == "forecast" else 1.0)
         s *= 0.6 if r["stale"] else 1.0
+        doc_dt = ix["dates"][i]
+        newest_dt = ix["newest_date"]
+        if not r["stale"] and doc_dt is not None and newest_dt is not None:
+            age_days = max(0.0, (newest_dt - doc_dt).total_seconds() / 86400.0)
+            s *= 1.0 + 0.25 * math.exp(-age_days / 30.0)
+            if r["kind"] == "forecast" and age_days > 25:
+                s *= 0.85
         if fs & rf or ss & rs:
             s *= 1.3
         ranked.append((s, r, rf, rs))

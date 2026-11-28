@@ -218,7 +218,7 @@ def _visible_chunks(ctx: dict, rows: list[dict]) -> list[dict]:
 def _bank(ctx: dict, a: dict) -> dict:
     res = search.search_kb(a["query"], k=7, factors=a.get("factors"), sectors=a.get("sectors"), session=ctx)
     items = [{"id": r["id"], "kind": "bank", "title": f"{r['doc_title']} ({r['doc_date']}), стр. {r['page']}" + (" [устаревший]" if r["stale"] else ""),
-              "text": r["text"] + (f" Цитата: «{r['quote']}»" if r.get("quote") else ""), "doc_id": r["doc_id"], "page": r["page"],
+              "text": r["text"] + (f" Цитата: «{r['quote']}»" if r.get("quote") else ""), "doc_id": r["doc_id"], "doc_date": r["doc_date"], "page": r["page"],
               "quote": r.get("quote"), "verified": r.get("quote_verified"), "stale": r["stale"], "url": r["url"],
               "chunk_kind": r["kind"], "factors": r["factors"], "sectors": r["sectors"]} for r in _visible_chunks(ctx, res)]
     return {"summary": f"Найдено {len(items)} фрагментов аналитики банка", "items": items}
@@ -227,7 +227,7 @@ def _bank(ctx: dict, a: dict) -> dict:
 def _forecasts(ctx: dict, a: dict) -> dict:
     res = search.search_kb(a["indicator"] + " прогноз", k=6, kinds=("forecast", "thesis"), allow_stale=False, session=ctx)
     items = [{"id": r["id"], "kind": "bank", "title": f"{r['doc_title']} ({r['doc_date']}), стр. {r['page']}", "text": r["text"],
-              "doc_id": r["doc_id"], "page": r["page"], "quote": r.get("quote"), "verified": r.get("quote_verified"),
+              "doc_id": r["doc_id"], "doc_date": r["doc_date"], "page": r["page"], "quote": r.get("quote"), "verified": r.get("quote_verified"),
               "stale": r["stale"], "url": r["url"], "chunk_kind": r["kind"], "factors": r["factors"], "sectors": r["sectors"]} for r in _visible_chunks(ctx, res)]
     return {"summary": f"Прогнозы банка: {len(items)}", "items": items}
 

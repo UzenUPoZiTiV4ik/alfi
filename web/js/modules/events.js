@@ -41,7 +41,7 @@ $('#aSubmitForm').addEventListener('submit', async (e) => {
 });
 
 function flashCard(id) {
-  if (!visible().some((it) => it.id === id)) { S.tab = 'all'; S.cat = 'alfi'; S.area = ''; writeFilters(); renderFeed(); }
+  if (!visible().some((it) => it.id === id)) { S.tab = 'all'; S.cat = 'alfi'; S.area = ''; S.dueFrom = ''; S.dueTo = ''; writeFilters(); renderFeed(); }
   const c = document.querySelector(`.a-card[data-id="${CSS.escape(id)}"]`);
   if (c) { c.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'center' }); c.classList.remove('is-flash'); void c.offsetWidth; c.classList.add('is-flash'); }
 }

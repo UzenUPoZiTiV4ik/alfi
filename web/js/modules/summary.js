@@ -1,15 +1,17 @@
 import { $, kindOf, esc, KIND, reduce, $$, hello, plural, fmt, cut, pct, modal } from './ui.js';
 import { ALFI, PEOPLE, agentOf, mount, register, ACC } from './people.js';
-import { S, byId, isRead, inTab } from './state.js';
+import { S, isRead, inTab } from './state.js';
 import { IMPACT } from './feed.js';
 import { basis } from './insight.js';
 import { chat, closeChat } from './chat.js';
 import { API } from './api.js';
+import { calHTML, bindCalendar, afterHeroRender, resetCalendar } from './deadlines.js';
 
 /* ---------- Сводка над лентой ----------
-   Сколько рисков и возможностей, главное событие и сферы бизнеса, которые задеты.
+   Сколько рисков и возможностей, календарь сроков и сферы бизнеса, которые задеты.
    «Как работает» открывает отдельное окно с анимацией и не трогает сводку. */
 const heroEl = $('#aHero');
+bindCalendar(heroEl);
 const crew = () => [ALFI, ...((S.team && S.team.members) || []).map((m) => PEOPLE[m.id])];
 // Сферы бизнеса по всем непрочитанным событиям: сколько во вред, сколько на пользу
 function areaStats(list) {
@@ -22,109 +24,14 @@ function areaStats(list) {
   }
   return [...m.values()].sort((a, b) => b.n - a.n || b.neg - a.neg).slice(0, 5);
 }
-// «Главное сейчас»: три самых важных события, листаются стрелками. Ниже в плитке — два других из этой тройки
-function topHTML(deck) {
-  const i = Math.max(0, deck.findIndex((x) => x.id === S.hbId)), top = deck[i];
-  S.hbId = top.id;
-  const tk = kindOf(top), tm = agentOf(top.helper), tstep = top.action && !/^(Разобрать|Не требуется)/i.test(top.action) ? top.action : '';
-  const more = deck.filter((x) => x !== top);
-  const n = deck.length;
-  return `<article class="hb-top is-${tk}" data-hb-car aria-roledescription="карусель" aria-label="Главное сейчас">
-          <p class="hb-top__k"><span class="hb-top__ava" data-hava="${esc(tm.id)}"></span>Главное сейчас<span class="hb-top__b">${top.urgency >= 3 ? 'Срочно · ' : ''}${KIND[tk]}</span></p>
-          <div class="hb-top__body">
-            <button class="hb-top__t" type="button" data-goto="${esc(top.id)}">${esc(top.headline || top.title)}</button>
-            ${tstep ? `<p class="hb-top__s"><svg class="ic" aria-hidden="true"><use href="#i-arrow"/></svg>${esc(tstep)}</p>` : ''}
-            ${more.length ? `<ul class="hb-more" aria-label="Ещё важное">${more.map((x) => `<li><button type="button" class="is-${kindOf(x)}" data-hb-pick="${esc(x.id)}"><i aria-hidden="true"></i><span>${esc(x.headline || x.title)}</span></button></li>`).join('')}</ul>` : ''}
-            <div class="hb-top__foot">
-              <button class="hb-top__go" type="button" data-ins="${esc(top.id)}">${top.has_insight ? 'Открыть разбор' : 'Подготовить разбор'}</button>
-              ${n > 1 ? `<span class="hb-top__nav"><button type="button" data-hb-step="-1" aria-label="Предыдущее событие"><svg class="ic" aria-hidden="true"><use href="#i-arrow-l"/></svg></button><span class="hb-top__i" aria-live="polite">${i + 1} из ${n}</span><button type="button" data-hb-step="1" aria-label="Следующее событие"><svg class="ic" aria-hidden="true"><use href="#i-arrow"/></svg></button></span>` : ''}
-            </div>
-          </div>
-        </article>`;
-}
-// Листание: старое содержимое плитки мягко гаснет, новое проявляется с лёгким сдвигом в сторону листания
-const HB_SOFT = 'cubic-bezier(.25, .1, .25, 1)';
-let hbTurn = 0;
-// Рамка плитки (верхняя строка и строка с кнопкой и стрелками) стоит на месте и только меняет значения; листается содержимое
-const hbParts = (card) => [...card.querySelector('.hb-top__body').children].filter((el) => !el.matches('.hb-top__foot'));
-async function hbShow(id, dir) {
-  const card = $('[data-hb-car]', heroEl), deck = (S.hbDeck || []).map(byId).filter(Boolean);
-  if (!card || deck.length < 2) return;
-  const my = ++hbTurn;
-  S.hbId = id;
-  const focus = document.activeElement && document.activeElement.closest('[data-hb-step]') ? document.activeElement.dataset.hbStep : null;
-  const oldAva = card.querySelector('.hb-top__ava'), oldWho = oldAva && oldAva.dataset.hava;
-  const swapCat = !reduce && oldWho !== agentOf(byId(id) && byId(id).helper).id;
-  if (!reduce) {
-    const out = hbParts(card).map((el) => el.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: `translateX(${-8 * dir}px)` }],
-      { duration: 200, easing: 'cubic-bezier(.4, 0, .6, 1)', fill: 'forwards' }));
-    // Другой помощник: кот уходит вниз и тает, следом выпрыгивает новый
-    if (swapCat && oldAva) out.push(oldAva.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateY(4px) scale(.6) rotate(-10deg)' }],
-      { duration: 200, easing: 'cubic-bezier(.4, 0, 1, 1)', fill: 'forwards' }));
-    await Promise.all(out.map((a) => a.finished.catch(() => {})));
-    if (my !== hbTurn) return;
-  }
-  const tmp = document.createElement('div'); tmp.innerHTML = topHTML(deck);
-  const fresh = tmp.firstElementChild;
-  if (hbHeight) fresh.style.minHeight = `${hbHeight}px`;
-  card.replaceWith(fresh);
-  $$('[data-hava]', fresh).forEach((el) => mount(el, agentOf(el.dataset.hava).kind, 96));
-  if (focus) { const b = fresh.querySelector(`[data-hb-step="${focus}"]`); if (b) b.focus({ preventScroll: true }); }
-  if (reduce) return;
-  hbParts(fresh).forEach((el, k) => el.animate([{ opacity: 0, transform: `translateX(${12 * dir}px)` }, { opacity: 1, transform: 'none' }],
-    { duration: 560, delay: k * 25, easing: HB_SOFT, fill: 'backwards' }));
-  const ava = fresh.querySelector('.hb-top__ava');
-  if (swapCat && ava) ava.animate([
-    { opacity: 0, transform: 'translateY(6px) scale(.5) rotate(12deg)' },
-    { opacity: 1, transform: 'translateY(-2px) scale(1.08) rotate(-4deg)', offset: .6 },
-    { opacity: 1, transform: 'none' }
-  ], { duration: 520, easing: 'cubic-bezier(.34, 1.3, .64, 1)', fill: 'backwards' });
-}
-// Высота плитки фиксируется по самому высокому слайду: при листании страница не дёргается.
-// Меряем каждый слайд в скрытом блоке той же ширины и ставим карточке min-height
-let hbHeight = 0;
-function hbMeasure() {
-  const card = $('[data-hb-car]', heroEl), deck = (S.hbDeck || []).map(byId).filter(Boolean);
-  if (!card || deck.length < 2 || !card.offsetWidth) { hbHeight = 0; return; }
-  const keep = S.hbId;
-  const box = document.createElement('div');
-  box.style.cssText = `position:absolute;left:-9999px;top:0;width:${card.offsetWidth}px;visibility:hidden;pointer-events:none`;
-  document.body.appendChild(box);
-  let max = 0;
-  for (const x of deck) { S.hbId = x.id; box.innerHTML = topHTML(deck); max = Math.max(max, box.firstElementChild.offsetHeight); }
-  S.hbId = keep;
-  box.remove();
-  hbHeight = max;
-  card.style.minHeight = max ? `${max}px` : '';
-}
-// Ширина меняется — переносы строк другие, перемеряем после ресайза
-let hbRs = 0;
-window.addEventListener('resize', () => { clearTimeout(hbRs); hbRs = setTimeout(hbMeasure, 200); });
-heroEl.addEventListener('click', (e) => {
-  const t = e.target.closest('[data-hb-step], [data-hb-pick]'); if (!t) return;
-  const ids = S.hbDeck || [], i = Math.max(0, ids.indexOf(S.hbId));
-  if (t.dataset.hbPick) { const j = ids.indexOf(t.dataset.hbPick); hbShow(t.dataset.hbPick, j > i ? 1 : -1); return; }
-  const d = +t.dataset.hbStep, j = (i + d + ids.length) % ids.length;
-  hbShow(ids[j], d);
-});
-heroEl.addEventListener('keydown', (e) => {
-  if ((e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') || !e.target.closest('[data-hb-car]') || e.target.closest('input')) return;
-  const b = $(`[data-hb-step="${e.key === 'ArrowRight' ? 1 : -1}"]`, heroEl); if (!b) return;
-  e.preventDefault(); b.click();
-});
+
 function briefHTML() {
   const list = S.items.filter((it) => !S.gone.has(it.id) && !isRead(it));
   const risk = list.filter((it) => inTab(it, 'risk')).length, chance = list.filter((it) => inTab(it, 'chance')).length;
   const fresh = list.filter((it) => it.published && Date.now() - new Date(it.published) < 864e5).length;
   const areas = areaStats(list), max = Math.max(1, ...areas.map((a) => a.n));
-  const KIND_PRI = { risk: 2, mixed: 1, chance: 0 };
-  const deck = list.slice().sort((a, b) =>
-    ((b.relevant === false ? 0 : 1) - (a.relevant === false ? 0 : 1))
-    || (b.urgency - a.urgency)
-    || ((KIND_PRI[b.kind] || 0) - (KIND_PRI[a.kind] || 0))
-    || (b.relevance - a.relevance)
-  ).slice(0, 3);
-  S.hbDeck = deck.map((x) => x.id);
+  // В календарь не кладём то, что модель пометила как не касающееся компании: срока действия у него нет
+  const calList = list.filter((it) => it.relevant !== false);
   return `
     <div class="a-hero__in a-hero__in--brief">
       <header class="a-brief__head">
@@ -136,7 +43,7 @@ function briefHTML() {
         </button>
       </header>
       ${list.length ? `<div class="hb">
-        ${deck.length ? topHTML(deck) : ''}
+        ${calHTML(calList)}
         ${areas.length ? `<div class="hb-areas">
           <p class="hb-areas__h">Где это бьёт по бизнесу<span><b class="is-neg">↓</b> во вред <b class="is-pos">↑</b> на пользу <b class="is-mix">±</b> двояко</span></p>
           <ul>${areas.map((a) => `<li><button type="button" data-area="${esc(a.id)}" data-area-label="${esc(a.label)}" aria-pressed="${S.area === a.id}">
@@ -151,13 +58,13 @@ function briefHTML() {
 function renderHero() {
   if (!S.feed || !S.me) { heroEl.innerHTML = ''; return; }
   // При фоновом обновлении не мигаем: перерисовываем, только если что-то поменялось
-  const sig = S.items.map((it) => it.id + it.kind + it.urgency + (it.relevant === false ? '0' : '1') + it.helper + (isRead(it) ? 'r' : '') + (it.areas || []).map((a) => a.id).join('')).join() + '|' + S.gone.size + '|' + S.area + '|' + S.team.members.map((m) => m.id).join();
+  const sig = S.items.map((it) => it.id + it.kind + it.urgency + (it.relevant === false ? '0' : '1') + it.helper + (isRead(it) ? 'r' : '') + (it.due_date || it.effective_date || '') + (it.areas || []).map((a) => a.id).join('')).join() + '|' + S.gone.size + '|' + S.area + '|' + S.dueFrom + S.dueTo + '|' + S.team.members.map((m) => m.id).join();
   if (sig === S.heroSig) return;
   S.heroSig = sig;
   heroEl.dataset.mode = 'brief';
   heroEl.innerHTML = briefHTML();
   $$('[data-hava]', heroEl).forEach((el) => mount(el, agentOf(el.dataset.hava).kind, 96));
-  hbMeasure();
+  afterHeroRender();
 }
 
 /* ---------- «Как работает»: окно с пошаговой анимацией ----------
@@ -366,10 +273,9 @@ how.addEventListener('keydown', (e) => {
 function maybeHow() { try { if (!localStorage.getItem(howKey())) openHow(2); } catch (_) {} }
 
 function resetSummary() {
-  hbTurn++;
-  hbHeight = 0;
   H.prof = null;
   H.kb = null;
+  resetCalendar();
   cancelAnimationFrame(H.raf);
   howStage.replaceChildren();
   heroEl.replaceChildren();

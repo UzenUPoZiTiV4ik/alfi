@@ -4,11 +4,29 @@
 """
 from __future__ import annotations
 
+import logging
 import threading
 import time
 from datetime import datetime, timezone
 
 from . import config, dates, db, exa, kb, llm, news, ranking, security
+
+
+_picks_lock = threading.Lock()
+
+
+def refresh_demo_picks() -> None:
+    if config.DEMO_MODE:
+        with _picks_lock:
+            try:
+                ranking.prepare_demo_picks()
+            except Exception:
+                logging.getLogger(__name__).exception("Не удалось обновить подборки демо-компаний")
+
+
+def ingest_and_refresh() -> None:
+    if news.ingest()["status"] == "ok":
+        refresh_demo_picks()
 
 
 def is_stale() -> bool:
@@ -24,14 +42,14 @@ def scheduler_loop() -> None:
     """Новости собираются сами: при старте, если данные устарели, и дальше по расписанию."""
     if config.INGEST_ON_START or is_stale():
         try:
-            news.ingest()
+            ingest_and_refresh()
         except Exception:  # noqa: BLE001 сбор повторится в следующий раз
             pass
     while config.INGEST_INTERVAL_MIN > 0:
         time.sleep(60)
         if is_stale() and not news.ingest_running():
             try:
-                news.ingest()
+                ingest_and_refresh()
             except Exception:  # noqa: BLE001
                 pass
 
@@ -49,6 +67,8 @@ def startup() -> None:
     db.init()
     llm.prune_stale_reservations(include_own_pid=True)
     kb.ensure_loaded()
+    if config.DEMO_MODE:
+        threading.Thread(target=refresh_demo_picks, daemon=True).start()
     recent = db.recent_pref_keys(limit=8)
     if recent:
         threading.Thread(target=warm_feeds, args=(recent,), daemon=True).start()
@@ -60,7 +80,7 @@ def trigger_background_ingest() -> dict:
     """Неблокирующий запуск сбора новостей из служебного API."""
     if news.state()["running"]:
         return {"status": "busy"}
-    threading.Thread(target=news.ingest, daemon=True).start()
+    threading.Thread(target=ingest_and_refresh, daemon=True).start()
     return {"status": "started"}
 
 

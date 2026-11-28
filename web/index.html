@@ -9,10 +9,10 @@
   <link rel="stylesheet" href="css/base.css?v=1.4.0">
   <link rel="stylesheet" href="css/shell.css?v=1.4.0">
   <link rel="stylesheet" href="css/alfi.css?v=1.4.0">
-  <link rel="stylesheet" href="css/alfi-live.css?v=1.4.0">
+  <link rel="stylesheet" href="css/alfi-live.css?v=1.4.2">
   <script defer src="js/mascot.js?v=1.4.0"></script>
   <script defer src="js/mascot-reference.js?v=1.4.0"></script>
-  <script type="module" src="js/alfi.js?v=1.4.0"></script>
+  <script type="module" src="js/alfi.js?v=1.4.2"></script>
 </head>
 <body>
   <div id="shell-top"></div>
@@ -62,6 +62,10 @@
                   <svg class="ic" aria-hidden="true"><use href="#i-search"/></svg>
                   <input type="search" class="f-search__in" id="aFeedQ" maxlength="200" placeholder="Найти событие" aria-label="Поиск по новостям компании" aria-keyshortcuts="/">
                   <button class="f-search__clear" id="aFeedClear" type="button" aria-label="Очистить поиск"><svg class="ic ic--xs" aria-hidden="true"><use href="#i-x"/></svg></button>
+                </div>
+                <div class="f-date" id="fDate">
+                  <button class="f-tool f-date__btn" id="fDateBtn" type="button" aria-haspopup="dialog" aria-expanded="false" aria-label="Фильтр по сроку"><svg class="ic" aria-hidden="true"><use href="#i-cal"/></svg><span class="f-date__t" id="fDateT">Срок</span></button>
+                  <button class="f-date__x" id="fDateX" type="button" aria-label="Снять фильтр по сроку" hidden><svg class="ic ic--xs" aria-hidden="true"><use href="#i-x"/></svg></button>
                 </div>
                 <button class="f-tool" type="button" data-submit aria-label="Проверить свою новость"><svg class="ic" aria-hidden="true"><use href="#i-doc-check"/></svg><span class="f-tool__t">Проверить свою новость</span></button>
                 <button class="f-tool f-tool--icon f-tool--soft" id="fRefresh" type="button" data-refresh aria-label="Обновить ленту" title="Обновить ленту"><svg class="ic" aria-hidden="true"><use href="#i-refresh"/></svg></button>

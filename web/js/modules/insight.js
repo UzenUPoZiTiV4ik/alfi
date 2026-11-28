@@ -1,16 +1,18 @@
 import { $, esc, $$, safeUrl, KIND, plural, reduce, cut, toast, modal } from './ui.js';
 import { byId, S } from './state.js';
-import { agentOf, mount, ALFI } from './people.js';
+import { ALFI, mount } from './people.js';
 import { SIGN, renderFeed } from './feed.js';
 import { tidy } from './profile.js';
-import { KIND_T, openChat } from './chat.js';
+import { KIND_T } from './chat.js';
 import { API } from './api.js';
 import { deskSVG } from './insight-desk.js';
 import { patchReport } from './insight-patch.js';
+import { afterDoc, paintFoot, onInsightClose, beforeRepaint, resetSide } from './insight-side.js';
+import { offerButton } from './offers.js';
 
 /* ---------- Разбор события ----------
    Пока агент работает: рабочий лист меняется по событиям разбора.
-   Готовый разбор — короткий бриф: сколько стоит и до какого срока, что сделать, что думает банк,
+   Готовый разбор - короткий бриф: сколько стоит и до какого срока, что сделать, что думает банк,
    потом подробно сама новость. Источники, проверки и уточнения свёрнуты, без сносок в тексте. */
 const ins = $('#aIns'), insBody = $('#aInsBody'), insFoot = $('#aInsFoot'), rPop = $('#rPop');
 let insId = null, spy = null, popBtn = null;
@@ -48,7 +50,7 @@ const CRIT_T = {
 
 /* --- Пока агент работает --- */
 function runSkeleton(id) {
-  const it = byId(id), mate = agentOf(it && it.helper);
+  const it = byId(id), mate = ALFI;
   insBody.innerHTML = `<div class="b-run" data-run="${esc(id)}" data-cur="0">
     <div class="b-run__head">
       <span class="b-run__ava" data-rava></span>
@@ -95,7 +97,7 @@ function runUpdate(id) {
 
 /* --- Готовый разбор ---
    Порядок чтения: ответ → что делать → где заденет → позиция банка → подробности по запросу.
-   Источники не стоят сносками после каждой фразы: они в одном списке, у банка — свои материалы. */
+   Источники не стоят сносками после каждой фразы: они в одном списке, у банка - свои материалы. */
 const BASIS = { bank: ['is-bank', 'Альфа-Банк'], 'bank+ai': ['is-mix', 'Альфа-Банк и Альфи'], ai: ['is-ai', 'Вывод Альфи'] };
 const basis = (b) => { const x = BASIS[b] || BASIS.ai; return `<span class="i-basis ${x[0]}">${x[1]}</span>`; };
 let SRC = {};
@@ -159,7 +161,7 @@ const RULE_T = {
   numbers: 'Цифры сверены с источниками', not_retelling: 'Выводы, а не пересказ новости', has_action: 'Есть конкретный шаг',
   opportunity_conditions: 'У возможностей указаны условия реализации', user_clarifications_used: 'Учтены уточнения пользователя'
 };
-// Что не прошло проверку — по-человечески, без счётчика правил
+// Что не прошло проверку - по-человечески, без счётчика правил
 const RULE_FAIL = {
   refs_exist: 'часть ссылок не удалось открыть', items_sourced: 'не у всех пунктов указан источник',
   bank_attribution: 'не все пункты позиции банка взяты из его материалов', bank_used: 'не вся найденная аналитика банка учтена',
@@ -176,8 +178,9 @@ function docHTML(r, checking = false) {
   const acts = arr(r.actions).map(obj).sort((a, b) => urgRank(a.urgency) - urgRank(b.urgency));
   const made = madeAt((r.meta || {}).created);
   const clars = arr(r.clarifications).map(obj);
-  const impact = impactOf(r, it);
-  const deadline = deadlineOf(r, it);
+  const streaming = r.streaming === true;
+  const impact = impactOf(r, streaming ? null : it);
+  const deadline = deadlineOf(r, streaming ? null : it);
   const ids = Object.keys(SRC), bankN = ids.filter((id) => srcGroup(id) === 'bank').length;
   const citedIds = ids.filter((id) => SRC[id] && SRC[id].cited !== false);
   const extraIds = ids.filter((id) => SRC[id] && SRC[id].cited === false);
@@ -193,15 +196,15 @@ function docHTML(r, checking = false) {
 
   const checkBox = isChecking ? `<div class="b-checking" role="status">
       <span class="f-spin" aria-hidden="true"></span>
-      <span>Независимая проверка источников и цифр…</span>
+      <span>${esc(r.stage_label || 'Независимая проверка источников и цифр…')}</span>
     </div>` : '';
 
-  const cover = `<header class="b-cover b-part">
-      <p class="b-kind">${quiet ? '' : sign(KIND_IMPACT[r.kind])}${quiet ? 'К сведению' : KIND[r.kind] || 'К сведению'}${made ? `<span class="b-kind__at"><span>Собран </span>${esc(made)}</span>` : ''}</p>
+  const cover = `<header class="b-cover b-part" data-key="cover">
+      <p class="b-kind">${quiet && !streaming ? '' : sign(KIND_IMPACT[r.kind])}${streaming ? KIND[r.kind] || '' : quiet ? 'К сведению' : KIND[r.kind] || 'К сведению'}${made ? `<span class="b-kind__at"><span>Собран </span>${esc(made)}</span>` : ''}</p>
       <h3 class="b-title">${esc(cleanRefs(r.headline || (it && (it.headline || it.title)) || 'Разбор события'))}</h3>
       ${checkBox}
       <p class="b-disc" role="note"><b>Вывод AI Альфи:</b> ${esc(disclaimer)}</p>
-      ${ids.length || src ? `<p class="b-trust">
+      ${!streaming && (ids.length || src) ? `<p class="b-trust">
         ${ids.length ? `<button type="button" class="b-trust__i" data-open="b-src">${ids.length} ${plural(ids.length, 'источник', 'источника', 'источников')}${extraIds.length ? ` (включая ${extraIds.length} доп.)` : ''}</button>` : ''}
         ${src ? `<a class="b-trust__i" href="${esc(src)}" target="_blank" rel="noopener noreferrer">${it.source ? `Новость в ${esc(it.source)}` : 'Открыть новость'}<svg class="ic" aria-hidden="true"><use href="#i-arrow-ur"/></svg></a>` : ''}
       </p>` : ''}
@@ -231,11 +234,11 @@ function docHTML(r, checking = false) {
       ${timing ? `<p class="b-note">Сроки: ${esc(timing)}</p>` : ''}
       ${lead ? `<div class="b-why"><p class="b-why__k">Почему это касается вас</p><p class="b-text">${esc(tidy(lead))}</p></div>` : ''}`) : '';
 
-  const act = sec('actions', 'Что сделать <span class="b-tag-ai">Вывод AI</span>', acts.length
-    ? `<ol class="b-acts">${acts.map((x) => `<li><p class="b-acts__when${x.urgency === 'now' ? ' is-now' : ''}">${esc(URG[x.urgency] || x.urgency || '')}</p><div><p class="b-acts__t">${esc(cleanRefs(x.title || x.text || ''))}</p>${x.title && x.text ? `<p class="b-acts__x">${esc(cleanRefs(x.text))}</p>` : ''}${meta([x.owner && esc(x.owner), x.product && `продукт банка: ${esc(x.product)}`])}</div></li>`).join('')}</ol>`
+  const act = streaming && !acts.some(a => a.text || a.title) ? '' : sec('actions', 'Что сделать <span class="b-tag-ai">Вывод AI</span>', acts.length
+    ? `<ol class="b-acts">${acts.map((x) => `<li${x.offer && !streaming ? ' class="has-offer"' : ''}><p class="b-acts__when${x.urgency === 'now' ? ' is-now' : ''}">${esc(URG[x.urgency] || x.urgency || '')}</p><div><p class="b-acts__t">${esc(cleanRefs(x.title || x.text || ''))}</p>${x.title && x.text ? `<p class="b-acts__x">${esc(cleanRefs(x.text))}</p>` : ''}${meta([x.owner && esc(x.owner), x.product && !x.offer && `продукт банка: ${esc(x.product)}`])}</div>${streaming ? '' : offerButton(x.offer)}</li>`).join('')}</ol>`
     : '<p class="b-text b-text--muted">Срочных действий не нужно, достаточно следить за ситуацией</p>');
 
-  const bank = bankEmpty && quiet ? '' : sec('bank', '', `<div class="b-bank">
+  const bank = bankEmpty && (quiet || streaming) ? '' : sec('bank', '', `<div class="b-bank">
       <h4 class="b-h"><svg class="ic" aria-hidden="true"><use href="#i-bank"/></svg>Позиция Альфа-Банка</h4>
       ${bv.summary ? `<p class="b-text">${esc(cleanRefs(bv.summary))}</p>` : ''}
       ${pts.length ? list(pts, (x) => `${esc(cleanRefs(x.text))}${x.support != null && x.support < 0.3 ? meta(['пересказ, дословной цитаты в отчёте банка нет']) : ''}`) : ''}
@@ -356,13 +359,8 @@ function docHTML(r, checking = false) {
       </div>
     </form></details>`;
 
-  const details = rows || clarifyBox ? sec('details', '', `<div class="b-rows">${rows}${clarifyBox}</div>`) : '';
-  return `<article class="b-doc">${cover}${keys}${act}${bank}${story}${details}
-    ${isChecking ? '' : '<div class="b-rate b-part" data-rate-box><span>Разбор полезен?</span><button class="btn btn--secondary" type="button" data-rate="5">Да</button><button class="btn btn--secondary" type="button" data-rate="1">Нет</button></div>'}</article>`;
-}
-function footHTML() {
-  return `<button class="btn btn--dark" type="button" data-ins-chat>Задать вопрос по разбору</button>
-    <button class="btn btn--ghost" type="button" data-ins-redo aria-label="Обновить разбор"><svg class="ic ic--sm"><use href="#i-refresh"/></svg><span class="r-foot__t">Обновить разбор</span></button>`;
+  const details = !streaming && (rows || clarifyBox) ? sec('details', '', `<div class="b-rows">${rows}${clarifyBox}</div>`) : '';
+  return `<article class="b-doc${streaming ? ' is-streaming' : ''}">${cover}${keys}${act}${bank}${story}${details}</article>`;
 }
 function showDoc(id, animate, fromDraft = false, overrideDoc = null) {
   clearTimeout(waitNoticeTimer);
@@ -394,7 +392,7 @@ function showDoc(id, animate, fromDraft = false, overrideDoc = null) {
       if (!lead.hasAttribute('data-clamp')) nextLead.removeAttribute('data-clamp');
       else if (lead.nextElementSibling?.matches('.b-clamp')) nextLead.after(lead.nextElementSibling.cloneNode(true));
     }
-    patchReport(current, next);
+    patchReport(current, next, { highlight: !doc.streaming && !current.classList.contains('is-streaming') });
     if (!rPop.hidden) hidePop();
   } else {
     hidePop();
@@ -402,7 +400,10 @@ function showDoc(id, animate, fromDraft = false, overrideDoc = null) {
     insBody.scrollTop = 0;
   }
   insFoot.hidden = checking;
-  if (!checking) insFoot.innerHTML = footHTML();
+  if (!checking) {
+    afterDoc(id, (doc.meta || {}).created || '');
+    paintFoot();
+  }
   requestAnimationFrame(() => $$('[data-clamp]', insBody).forEach((p) => {
     const button = p.nextElementSibling?.matches('.b-clamp') && p.nextElementSibling;
     if (p.scrollHeight <= p.clientHeight + 4) {
@@ -463,11 +464,12 @@ function hidePop() {
 /* --- Запуск и показ --- */
 function paintRun(id) {
   if (insId !== id || !ins.open) return;
+  beforeRepaint(id);
   const R = S.runs[id]; if (!R) return;
   if (R.result) {
     if (insBody.dataset.view !== 'doc:' + id) {
       const wasRun = insBody.dataset.view === 'run:' + id;
-      const wasDraft = insBody.dataset.view === 'draft:' + id;
+      const wasDraft = ['draft:', 'stream:'].some(prefix => insBody.dataset.view === prefix + id);
       insBody.dataset.view = 'doc:' + id;
       showDoc(id, !wasDraft, wasDraft);
       if (wasRun || wasDraft) toast('Разбор готов');
@@ -476,20 +478,91 @@ function paintRun(id) {
   }
   if (R.draft && !R.error && !R.held) {
     if (insBody.dataset.view !== 'draft:' + id) {
+      const wasStreaming = insBody.dataset.view === 'stream:' + id;
       insBody.dataset.view = 'draft:' + id;
-      showDoc(id, true, false, R.draft);
+      showDoc(id, !wasStreaming, wasStreaming, R.draft);
     }
+    return;
+  }
+  if (R.partial && !R.error && !R.held) {
+    const continuing = insBody.dataset.view === 'stream:' + id;
+    insBody.dataset.view = 'stream:' + id;
+    showDoc(id, false, continuing, R.partial);
     return;
   }
   if (insBody.dataset.view !== 'run:' + id) { insBody.dataset.view = 'run:' + id; insFoot.hidden = true; runSkeleton(id); }
   runUpdate(id);
 }
+function bankRefsOf(doc, previousRefs) {
+  const view = doc.bank_view;
+  if (!view || view.coverage === 'none') return [];
+  const summary = txt(view.summary).trim();
+  const sources = doc.sources || {};
+  const candidates = [];
+  for (const point of [...arr(view.points), view]) {
+    if (!Array.isArray(point?.sources)) continue;
+    for (const id of point.sources) candidates.push({ id, note: summary || txt(point.text).trim() });
+  }
+  // Старые разборы могли привязать источники только к summary через общий флаг cited.
+  if (!candidates.length && summary) {
+    for (const [id, source] of Object.entries(sources)) {
+      if (source?.cited === true) candidates.push({ id, note: summary });
+    }
+  }
+  for (const { id, note } of candidates) {
+    if (!note || typeof id !== 'string' || !id.startsWith('bank:')) continue;
+    const source = sources[id];
+    if (!source || source.stale || source.cited === false) continue;
+    const previous = previousRefs?.find(ref => ref.id === id);
+    return [{
+      id,
+      doc_id: source.doc_id || previous?.doc_id,
+      doc_title: source.doc_title || previous?.doc_title || source.title,
+      page: source.page,
+      url: source.url,
+      date: source.doc_date,
+      quote: source.quote,
+      verified: source.verified,
+      text: source.text,
+      note: previous?.note || note
+    }];
+  }
+  return [];
+}
+
+function syncCard(id, doc) {
+  const it = byId(id);
+  if (!it || !doc) return;
+  it.bank_refs = bankRefsOf(doc, it.bank_refs);
+  it.has_insight = true;
+  it.insight_readiness = doc.readiness || 'ready';
+  if (doc.impact?.estimate) it.impact = doc.impact.estimate;
+  if (['risk', 'chance', 'mixed'].includes(doc.kind)) it.kind = doc.kind;
+  if (doc.deadline?.date) {
+    it.due_date = doc.deadline.date;
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    it.due_days = Math.round((new Date(it.due_date + 'T00:00:00') - today) / DAY_MS);
+    it.due_source = 'ai';
+  }
+  if (doc.deadline?.text) it.due_note = doc.deadline.text;
+  renderFeed(true);
+}
+
 function startRun(id, force) {
   const R = S.runs[id] = { steps: [], draft: null, result: null, error: '', held: false, done: false, t0: Date.now() };
   const h = API.stream(`/api/insight/${encodeURIComponent(id)}/stream${force ? '?force=true' : ''}`, { onEvent: (type, ev) => {
     if (S.runs[id] !== R || type === 'start' || type === 'end') return;
+    if (type === 'partial') {
+      if (!R.draft && !R.result && ev.data?.result) {
+        R.partial = ev.data.result;
+        paintRun(id);
+      }
+      return;
+    }
+    if (['draft', 'final', 'failure', 'error'].includes(type)) R.partial = null;
     if (type === 'draft') { const d = ev.data || {}; if (d.result && !R.result) R.draft = d.result; }
-    else if (type === 'final') { const d = ev.data || {}; if (d.result) { R.result = d.result; R.draft = null; } else R.held = true; }
+    else if (type === 'final') { const d = ev.data || {}; if (d.result) { R.result = d.result; R.draft = null; syncCard(id, d.result); } else R.held = true; }
     else if (type === 'error' || type === 'failure') R.error = (ev.data && ev.data.message) || ev.title;
     R.steps.push(ev);
     paintRun(id);
@@ -497,23 +570,34 @@ function startRun(id, force) {
   h.done.catch((e) => { R.error = R.error || e.message; }).finally(() => {
     R.done = true;
     if (S.runs[id] !== R) return;
-    if (R.result) {
-      const it = byId(id);
-      if (it) {
-        it.has_insight = true;
-        it.insight_readiness = R.result.readiness || 'ready';
-        renderFeed(true);
-      }
-    }
     paintRun(id);
   });
 }
-async function openInsight(id, force) {
+// Разбор открыт из сводки: в шапке кнопка «← Сводка», переход обратно делает digest.js
+let backTo = null;
+
+const backButton = $('#aInsBack');
+
+function paintBack() {
+  backButton.hidden = !backTo?.id;
+  if (!backTo?.id) return;
+  backButton.dataset.digBack = backTo.id;
+  backButton.querySelector('span').textContent = backTo.label || 'Сводка';
+  backButton.setAttribute('aria-label', `Вернуться: ${backTo.label || 'сводка'}`);
+}
+
+function kickerHTML() {
+  return `Разбор для компании${S.me ? `<span> · ${esc(S.me.role_label)}</span>` : ''}`;
+}
+
+async function openInsight(id, force, back) {
   const gen = S.sessionGen;
   const it = byId(id);
+  if (id !== insId) backTo = back || null;
   insId = id; insBody.dataset.view = '';
   $('#aInsTitle').textContent = it ? cut(it.headline || it.title, 120) : 'Разбор для компании';
-  $('#aInsKicker').innerHTML = `Разбор для компании${S.me ? `<span> · ${esc(S.me.role_label)}</span>` : ''}`;
+  $('#aInsKicker').innerHTML = kickerHTML();
+  paintBack();
   insFoot.hidden = true; hidePop();
   ins.classList.remove('is-scrolled'); if (spy) spy.disconnect();
   if (!ins.open) modal(ins);
@@ -525,6 +609,7 @@ async function openInsight(id, force) {
       const c = await API.get(`/api/insight/${encodeURIComponent(id)}`);
       if (gen !== S.sessionGen || insId !== id || !ins.open) return;
       S.runs[id] = { steps: [], result: c, done: true };
+      syncCard(id, c);
       paintRun(id); return;
     } catch (e) {
       if (gen !== S.sessionGen || insId !== id || !ins.open) return;
@@ -535,6 +620,7 @@ async function openInsight(id, force) {
   paintRun(id);
 }
 ins.addEventListener('close', () => {
+  onInsightClose();
   clearTimeout(waitNoticeTimer);
   hidePop();
   if (spy) spy.disconnect();
@@ -571,25 +657,35 @@ ins.addEventListener('click', async (e) => {
     return;
   }
   if (e.target.closest('[data-ins-redo]')) { openInsight(insId, true); return; }
-  if (e.target.closest('[data-ins-chat]')) { const id = insId, it = byId(id); ins.close(); openChat(it ? agentOf(it.helper) : ALFI, id); return; }
-  if ((t = e.target.closest('[data-rate]'))) {
-    const gen = S.sessionGen;
-    try {
-      await API.post('/api/feedback', { news_id: insId, kind: 'rating', value: +t.dataset.rate });
-    } catch (error) {
-      if (gen === S.sessionGen) toast(error.message);
-      return;
-    }
-    const box = t.closest('[data-rate-box]'); if (box) box.textContent = +t.dataset.rate >= 4 ? 'Спасибо за оценку' : 'Спасибо, учтём в следующих разборах';
-  }
+});
+// «Вернуть исходный»: тот же разбор без сохранённых правок
+document.addEventListener('alfi:insight-repaint', (e) => {
+  const id = e.detail && e.detail.id;
+  if (!ins.open || id !== insId || !S.runs[id]?.result) return;
+  showDoc(id, false);
 });
 document.addEventListener('alfi:open-insight', (e) => {
-  if (e.detail && e.detail.id) openInsight(e.detail.id, !!e.detail.force);
+  if (e.detail && e.detail.id) openInsight(e.detail.id, !!e.detail.force, e.detail.back);
 });
 
+// Окно забирает другой документ (сводка): идущие разборы больше не рисуют в нём
+function yieldInsight() {
+  insId = null;
+  backTo = null;
+  paintBack();
+  insBody.dataset.view = '';
+  clearTimeout(waitNoticeTimer);
+  hidePop();
+  spy?.disconnect();
+  ins.classList.remove('is-scrolled');
+}
+
 function resetInsight() {
+  resetSide();
   clearTimeout(waitNoticeTimer);
   insId = null;
+  backTo = null;
+  paintBack();
   spy?.disconnect();
   SRC = {};
   hidePop();
@@ -602,4 +698,4 @@ function resetInsight() {
   $('#aInsKicker').textContent = '';
 }
 
-export { openInsight, CRIT_T, resetInsight, basis };
+export { openInsight, CRIT_T, resetInsight, basis, yieldInsight, dayLabel };

@@ -36,7 +36,7 @@ async function checkResponse(response, gen) {
 async function request(method, path, body, options = {}) {
   const gen = S.sessionGen;
   const ctrl = scopedController();
-  const signals = [ctrl.signal, AbortSignal.timeout(15000)];
+  const signals = [ctrl.signal, AbortSignal.timeout(options.timeout || 15000)];
   if (options.signal) signals.push(options.signal);
   try {
     const response = await fetch(base + path, {

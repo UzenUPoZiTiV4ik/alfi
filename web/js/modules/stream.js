@@ -53,6 +53,10 @@ function stream(path, { method = 'GET', body, onEvent } = {}) {
           if (type === 'start') continue;
           if (type === 'timeout') return false;
           if (type === 'done') return true;
+          if (type === 'partial') {
+            if (!sawFinal) emit(type, event);
+            continue; // У живого снимка нет номера в журнале, курсор не сдвигаем
+          }
           if (type === 'error' && event.status) throw new RunFailed(event.title || 'Агент завершил работу с ошибкой');
           const seq = Number(event.seq || field('id'));
           if (seq && seq <= lastSeq) continue;

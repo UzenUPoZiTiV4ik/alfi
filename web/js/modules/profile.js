@@ -57,7 +57,7 @@ async function openMetrics() {
     const tile = (v, l, s = '') => (v == null || v === '—') ? `<li class="m-t is-empty"><b>—</b><span>${l}</span><small>нет данных за период</small></li>` : `<li class="m-t"><b>${v}</b><span>${l}</span>${s ? `<small>${s}</small>` : ''}</li>`;
     b.innerHTML = `
       <section class="p-sec"><h4>Новости и база знаний</h4><ul class="m-grid">
-        ${tile(fmt(c.news_5d), 'новостей за 5 дней', `ленты ${fmt(c.rss)}, поиск ${fmt(c.exa)}`)}${tile(fmt(c.sources), 'источников')}${tile(fmt(c.events), 'событий без дублей', `дублей ${pct(c.dedup_ratio)}`)}
+        ${tile(fmt(c.news_5d), 'новостей за 5 дней', `из RSS-лент ${fmt(c.rss)}`)}${tile(fmt(c.sources), 'источников')}${tile(fmt(c.events), 'событий без дублей', `дублей ${pct(c.dedup_ratio)}`)}
         ${tile(pct(c.business_share), 'про бизнес')}${tile(c.kb ? `${c.kb.docs} / ${c.kb.theses}` : '—', 'документов / тезисов банка', c.kb ? `цитаты сверены ${c.kb.verified} из ${c.kb.theses}` : '')}${tile(c.kb ? c.kb.forecasts : '—', 'прогнозов банка')}</ul></section>
       <section class="p-sec"><h4>Персонализация</h4><ul class="m-grid">
         ${tile(pct(p.feed_diversity), 'различие лент у компаний', 'сравнение первых 10 событий у 5 компаний')}${tile(pct(p.useful_rate), 'отмечено полезным')}${tile(fmt((p.feedback || {}).n), 'отметок обратной связи')}</ul></section>

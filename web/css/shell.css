@@ -11,6 +11,27 @@
 
 .page { min-width: 0; }
 
+/* Переход между главной и «Все новости»: шапка и меню стоят на месте, содержимое мягко сменяется */
+@view-transition { navigation: auto; }
+.topbar { view-transition-name: shell-top; }
+.sidebar { view-transition-name: shell-side; }
+::view-transition-old(root) { animation: shell-out .16s ease-in both; }
+::view-transition-new(root) { animation: shell-in .34s cubic-bezier(.2, .9, .3, 1) both; }
+@keyframes shell-out { to { opacity: 0; } }
+@keyframes shell-in { from { opacity: 0; transform: translateY(8px); } }
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
+}
+
+@media (min-width: 1440px) {
+  .sidebar .nav__item .ic,
+  .topbar .icon-btn .ic {
+    width: clamp(26px, 1.8vw, 34px);
+    height: clamp(26px, 1.8vw, 34px);
+  }
+  .sidebar .nav__item { min-height: 48px; }
+}
+
 .ctoast {
   position: fixed; z-index: 70; left: 50%; bottom: 72px; transform: translate(-50%, 16px);
   padding: 12px 18px; border-radius: 14px; background: #0B0B0C; color: #fff; font-size: 14px; font-weight: 500;

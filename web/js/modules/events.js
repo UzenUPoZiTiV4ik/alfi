@@ -6,11 +6,10 @@ import { writeFilters } from './url.js';
 import { logoutSession, openLogin } from './session.js';
 import { openProfile, openMetrics } from './profile.js';
 import { openHow, renderHero } from './summary.js';
-import { openCreate, renderTeam, dropMate, colorsEl } from './team.js';
-import { setTeam, PEOPLE, agentOf, ALFI } from './people.js';
+import { ALFI } from './people.js';
+import './stage.js';
 import { openInsight } from './insight.js';
-import { openChat, say, chat, closeChat } from './chat.js';
-import { selectCat } from './stage.js';
+import { openChat, say, chat, closeChat, attachNews } from './chat.js';
 
 /* ---------- Проверить свою новость ---------- */
 const sub = $('#aSubmit');
@@ -28,7 +27,7 @@ $('#aSubmitForm').addEventListener('submit', async (e) => {
     sub.close();
     $('#aSubmitForm').reset();
     toast(r.relevant ? `Новость касается компании: ${(r.reasons || []).slice(0, 2).map((x) => x.text).join('; ')}` : 'Новость добавлена в ленту. Прямого влияния на компанию Альфи не видит');
-    S.tab = 'all'; S.cat = 'alfi';
+    S.tab = 'all';
     await loadFeed();
     if (gen === S.sessionGen) flashCard(r.id);
   } catch (x) { if (gen === S.sessionGen) err.textContent = x.message; }
@@ -41,7 +40,7 @@ $('#aSubmitForm').addEventListener('submit', async (e) => {
 });
 
 function flashCard(id) {
-  if (!visible().some((it) => it.id === id)) { S.tab = 'all'; S.cat = 'alfi'; S.area = ''; S.dueFrom = ''; S.dueTo = ''; writeFilters(); renderFeed(); }
+  if (!visible().some((it) => it.id === id)) { S.tab = 'all'; S.area = ''; S.dueFrom = ''; S.dueTo = ''; writeFilters(); renderFeed(); }
   const c = document.querySelector(`.a-card[data-id="${CSS.escape(id)}"]`);
   if (c) { c.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'center' }); c.classList.remove('is-flash'); void c.offsetWidth; c.classList.add('is-flash'); }
 }
@@ -70,22 +69,17 @@ document.addEventListener('click', async (e) => {
   }
   if (el('[data-how2]')) { openHow(2); return; }
   if (el('[data-how]')) { openHow(0); return; }
-  if (el('#aTeamNew')) { openCreate(); return; }
-  if (el('[data-team-reset]')) {
-    try { setTeam(await API.del('/api/team')); if (!PEOPLE[S.cat]) S.cat = 'alfi'; await loadFeed(true); if (gen === S.sessionGen) toast('Команда подобрана заново'); } catch (x) { if (gen === S.sessionGen) toast(x.message); }
-    return;
-  }
   if ((t = el('[data-ins]'))) { openInsight(t.dataset.ins); return; }
   if ((t = el('[data-askabout]'))) {
-    const it = byId(t.dataset.askabout);
-    openChat(agentOf(t.dataset.askhelper || it?.helper), t.dataset.askabout);
-    say('Что это значит для нас и что сделать в первую очередь?');
+    // Сообщение не уходит само: новость плавно прикрепляется к полю ввода, вопрос пишет человек
+    openChat(ALFI, t.dataset.askabout);
+    attachNews(t.dataset.askabout);
     return;
   }
   if ((t = el('[data-read]'))) {
     const id = t.dataset.read;
     S.read.add(id); saveRead();
-    renderFeed(); renderTeam(); renderHero();
+    renderFeed(); renderHero();
     const n = S.items.filter(isRead).length;
     toast(`Перенесено в «Прочитано», там ${n} ${plural(n, 'новость', 'новости', 'новостей')}`);
     return;
@@ -94,7 +88,7 @@ document.addEventListener('click', async (e) => {
     const id = t.dataset.unread;
     S.read.delete(id); saveRead();
     if (S.tab === 'read' && !S.items.some(isRead)) { S.tab = 'all'; writeFilters(); }
-    renderFeed(); renderTeam(); renderHero();
+    renderFeed(); renderHero();
     toast('Новость возвращена в ленту');
     return;
   }
@@ -110,9 +104,6 @@ document.addEventListener('click', async (e) => {
     return;
   }
   if ((t = el('.a-tab'))) { const tab = t.dataset.tab; if (tab !== S.tab) swapFeed(() => { S.tab = tab; }); return; }
-  if ((t = el('[data-team]'))) { selectCat(t.dataset.team); return; }
-  if ((t = el('[data-drop]'))) { dropMate(t.dataset.drop); return; }
-  if (el('[data-clearteam]')) { selectCat('alfi'); return; }
   if ((t = el('[data-area]'))) {
     const id = t.dataset.area === S.area ? '' : t.dataset.area, label = t.dataset.areaLabel;
     swapFeed(() => { S.area = id; S.areaLabel = label; if (id && !visible().length) S.tab = 'all'; });
@@ -132,7 +123,7 @@ document.addEventListener('keydown', (e) => {
   if (!/^(Arrow(Left|Right|Up|Down)|Home|End)$/.test(e.key)) return;
   const item = e.target.closest('[role="tab"], button[role="radio"]');
   const group = item && item.closest('[role="tablist"], [role="radiogroup"]');
-  if (!group || group === colorsEl) return;
+  if (!group) return;
   const all = $$(item.getAttribute('role') === 'tab' ? '[role="tab"]' : 'button[role="radio"]', group).filter((x) => !x.hidden && !x.disabled);
   const i = all.indexOf(item), n = all.length;
   const next = all[e.key === 'Home' ? 0 : e.key === 'End' ? n - 1 : (i + (/Right|Down/.test(e.key) ? 1 : -1) + n) % n];

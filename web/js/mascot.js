@@ -1,5 +1,5 @@
 /* Кот Альфи на WebGL без библиотек: SDF и рэймарчинг.
-   Mascot.stage(el, {anchor}) — живая сцена, Mascot.img(kind, size) — статичная картинка. */
+   Mascot.stage(el, {anchor}) - живая сцена, Mascot.img(kind, size) - статичная картинка. */
 window.Mascot = (function () {
   'use strict';
 

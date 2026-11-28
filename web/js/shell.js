@@ -49,10 +49,10 @@
 </defs></svg>`;
 
   const TOPBAR = `
-<a class="skip-link" href="#main">Перейти к новостям</a>
+<a class="skip-link" href="#main">Перейти к содержимому</a>
 <header class="topbar">
   <button class="icon-btn topbar__burger" id="burger" aria-label="Открыть меню" aria-expanded="false" aria-controls="sidebar"><svg class="ic"><use href="#i-menu"/></svg></button>
-  <a class="brand" href="#" aria-label="Альфа-Бизнес, главная">
+  <a class="brand" href="./" aria-label="Альфа-Бизнес, главная">
     <span class="brand__logo" aria-hidden="true">
       <svg viewBox="0 0 40 40"><rect width="40" height="40" rx="11" fill="#EF3124"/><path d="M20 8.5c-2 0-3.1 1.2-3.7 3l-5 14.5h3.9l1.2-3.6h7.2l1.1 3.6h4.2l-5-14.5c-.6-1.8-1.7-3-3.9-3Zm-2.6 10.6 2.5-7.6h.1l2.4 7.6Z M11 28.5h18v3H11Z" fill="#fff"/></svg>
     </span>
@@ -71,11 +71,11 @@
       </svg>
       <span class="companies__text">
         <span class="companies__name">Мои компании</span>
-        <span class="companies__user">Иванов И.И.</span>
+        <span class="companies__user">Не выбрана</span>
       </span>
     </button>
     <span class="topbar__divider" aria-hidden="true"></span>
-    <button class="account" aria-label="Профиль: Альфа Босс">
+    <button class="account" aria-label="Выбрать компанию и роль">
       <svg class="account__avatar" viewBox="0 0 32 32" aria-hidden="true">
         <defs><radialGradient id="avBg" cx="50%" cy="30%" r="75%"><stop offset="0" stop-color="#6E5B4C"/><stop offset="1" stop-color="#1E1815"/></radialGradient></defs>
         <rect width="32" height="32" fill="url(#avBg)"/>
@@ -84,7 +84,7 @@
         <ellipse cx="16" cy="15.4" rx="5.1" ry="6.2" fill="#D9AC8D"/>
         <path d="M10.7 14c-.4-4.6 2.1-7.3 5.5-7.3s5.9 2.5 5.3 7.3c-.6-2.3-2.1-3.5-5.4-3.7-3 .1-4.6 1.4-5.4 3.7Z" fill="#2A221E"/>
       </svg>
-      <span class="account__name">Альфа Босс</span>
+      <span class="account__name">Выбрать компанию</span>
     </button>
     <span class="topbar__divider topbar__divider--last" aria-hidden="true"></span>
     <button class="icon-btn topbar__collapse" id="collapseBtn" aria-label="Свернуть меню" aria-pressed="false"><svg class="ic"><use href="#i-collapse"/></svg></button>
@@ -93,11 +93,13 @@
 
   const rawBadge = String(document.documentElement.dataset.badge || '9').replace(/[^\w+.-]/g, '').slice(0, 6);
   const badge = rawBadge || '9';
+  const onNewsPage = document.documentElement.dataset.concept === 'alfi';
   const SIDEBAR = `
 <aside class="sidebar" id="sidebar" aria-label="Основное меню">
   <nav class="nav">
     <a class="nav__item nav__item--lead" href="#" title="Все сервисы"><svg class="ic"><use href="#i-services"/></svg><span class="nav__label">Все сервисы</span></a>
     <hr class="nav__sep">
+    <a class="nav__item is-news${onNewsPage ? ' is-active' : ''}" href="alfi" ${onNewsPage ? 'aria-current="page"' : ''} title="Новости"><svg class="ic"><use href="#i-news"/></svg><span class="nav__label">Новости</span><span class="nav__badge">${badge}</span></a>
     <a class="nav__item" href="#" title="Заявки"><svg class="ic"><use href="#i-requests"/></svg><span class="nav__label">Заявки</span><span class="tag tag--new">Новое</span></a>
     <a class="nav__item" href="#" title="Новый платёж"><svg class="ic"><use href="#i-plus"/></svg><span class="nav__label">Новый платёж</span></a>
     <a class="nav__item" href="#" title="Лента операций"><svg class="ic"><use href="#i-feed"/></svg><span class="nav__label">Лента операций</span></a>
@@ -109,7 +111,6 @@
     <a class="nav__item" href="#" title="Справки"><svg class="ic"><use href="#i-certs"/></svg><span class="nav__label">Справки</span></a>
     <a class="nav__item" href="#" title="Счета на оплату"><svg class="ic"><use href="#i-invoice"/></svg><span class="nav__label">Счета на оплату</span></a>
     <a class="nav__item" href="#" title="Карты"><svg class="ic"><use href="#i-cards"/></svg><span class="nav__label">Карты</span></a>
-    <a class="nav__item is-active" href="#" aria-current="page" title="Новости"><svg class="ic"><use href="#i-news"/></svg><span class="nav__label">Новости</span><span class="nav__badge">${badge}</span></a>
     <hr class="nav__sep">
     <a class="nav__item" href="#" title="Госзакупки"><span class="nav__promo"><svg class="ic"><use href="#i-gov"/></svg></span><span class="nav__label">Госзакупки</span></a>
   </nav>

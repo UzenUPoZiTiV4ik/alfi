@@ -1,5 +1,5 @@
 import { $, kindOf, esc, KIND, reduce, $$, hello, plural, fmt, cut, pct, modal } from './ui.js';
-import { ALFI, PEOPLE, agentOf, mount, register, ACC } from './people.js';
+import { ALFI, mount } from './people.js';
 import { S, isRead, inTab } from './state.js';
 import { IMPACT } from './feed.js';
 import { basis } from './insight.js';
@@ -12,7 +12,6 @@ import { calHTML, bindCalendar, afterHeroRender, resetCalendar } from './deadlin
    «Как работает» открывает отдельное окно с анимацией и не трогает сводку. */
 const heroEl = $('#aHero');
 bindCalendar(heroEl);
-const crew = () => [ALFI, ...((S.team && S.team.members) || []).map((m) => PEOPLE[m.id])];
 // Сферы бизнеса по всем непрочитанным событиям: сколько во вред, сколько на пользу
 function areaStats(list) {
   const m = new Map();
@@ -38,7 +37,7 @@ function briefHTML() {
         <h2 class="a-hero__title a-hero__title--s" id="aHeroTitle">${esc(hello())}</h2>
         <p class="a-hero__lead">${list.length ? `Касаются компании: <b class="is-risk">${risk} ${plural(risk, 'риск', 'риска', 'рисков')}</b> и <b class="is-chance">${chance} ${plural(chance, 'возможность', 'возможности', 'возможностей')}</b>${fresh ? `, из них ${fresh} за сутки` : ''}` : 'Всё прочитано. Новые события появятся здесь'}</p>
         <button class="a-brief__team" type="button" data-how aria-label="Как работает Альфи">
-          <span class="a-brief__avas">${crew().slice(0, 4).map((p) => `<span class="a-brief__ava" data-hava="${esc(p.id)}"></span>`).join('')}</span>
+          <span class="a-brief__avas"><span class="a-brief__ava" data-hava="alfi"></span></span>
           <span>Как работает</span>
         </button>
       </header>
@@ -58,28 +57,23 @@ function briefHTML() {
 function renderHero() {
   if (!S.feed || !S.me) { heroEl.innerHTML = ''; return; }
   // При фоновом обновлении не мигаем: перерисовываем, только если что-то поменялось
-  const sig = S.items.map((it) => it.id + it.kind + it.urgency + (it.relevant === false ? '0' : '1') + it.helper + (isRead(it) ? 'r' : '') + (it.due_date || it.effective_date || '') + (it.areas || []).map((a) => a.id).join('')).join() + '|' + S.gone.size + '|' + S.area + '|' + S.dueFrom + S.dueTo + '|' + S.team.members.map((m) => m.id).join();
+  const sig = S.items.map((it) => it.id + it.kind + it.urgency + (it.relevant === false ? '0' : '1') + (isRead(it) ? 'r' : '') + (it.due_date || it.effective_date || '') + (it.areas || []).map((a) => a.id).join('')).join() + '|' + S.gone.size + '|' + S.area + '|' + S.dueFrom + S.dueTo;
   if (sig === S.heroSig) return;
   S.heroSig = sig;
   heroEl.dataset.mode = 'brief';
   heroEl.innerHTML = briefHTML();
-  $$('[data-hava]', heroEl).forEach((el) => mount(el, agentOf(el.dataset.hava).kind, 96));
+  $$('[data-hava]', heroEl).forEach((el) => mount(el, ALFI.kind, 96));
   afterHeroRender();
 }
 
 /* ---------- «Как работает»: окно с пошаговой анимацией ----------
-   Шесть сцен на реальных данных текущей компании: сбор новостей, профиль, сборка команды под задачи,
+   Пять сцен на реальных данных текущей компании: сбор новостей, профиль,
    отбор, работа агента над разбором и отдельная позиция банка. Сцены листаются сами, есть пауза и стрелки. */
 const how = $('#aHow'), howStage = $('#aHowStage'), howProg = $('#aHowProg');
 const HOW_MS = 7500;
 const H = { i: 0, el: 0, last: 0, raf: 0, paused: false, prof: null, kb: null };
 const howKey = () => `alfi:how:${S.me ? S.me.uid + ':' + S.me.role : ''}`;
-const SOURCES = ['Интерфакс', 'Коммерсантъ', 'Ведомости', 'ЦБ РФ', 'КонсультантПлюс', 'Клерк.ру', 'Право.ру', 'ТАСС', 'РБК', 'ПРАЙМ', 'Деловой Петербург', 'Финмаркет', 'Frank Media', 'Retail.ru', 'New Retail', 'CNews', 'InfraNews', 'MashNews', 'GxP News', 'Поиск в интернете'];
-const kindFor = (m) => {
-  if (PEOPLE[m.id]) return PEOPLE[m.id].kind;
-  const fur = /^#[0-9A-Fa-f]{6}$/.test(m.fur || '') ? m.fur.toUpperCase() : '#7A3FE0', kind = 'c-' + String(m.id).replace(/[^a-z0-9-]/gi, '') + '-' + fur.slice(1);
-  register(kind, fur, ACC[m.kind] ?? 0); return kind;
-};
+const SOURCES = ['Интерфакс', 'Коммерсантъ', 'Ведомости', 'ЦБ РФ', 'КонсультантПлюс', 'Клерк.ру', 'Право.ру', 'ТАСС', 'РБК', 'ПРАЙМ', 'Деловой Петербург', 'Финмаркет', 'Frank Media', 'Retail.ru', 'New Retail', 'CNews', 'InfraNews', 'MashNews', 'GxP News', 'BFM.ru'];
 function counter(el, to, ms = 1200) {
   if (reduce) { el.textContent = fmt(to); return; }
   const t0 = performance.now();
@@ -88,7 +82,7 @@ function counter(el, to, ms = 1200) {
 }
 const SCENES = [
   {
-    t: 'Альфи сам читает новости', x: () => `Раз в ${S.feed.ingest_interval_min || 60} минут Альфи забирает свежие новости из лент деловых СМИ и ЦБ и добирает поиском по интернету. Одинаковые новости из разных изданий склеиваются в одно событие, поэтому ничего не нужно искать и вводить вручную.`,
+    t: 'Альфи сам читает новости', x: () => `Раз в ${S.feed.ingest_interval_min || 60} минут Альфи забирает свежие новости из лент деловых СМИ, отраслевых изданий и ЦБ. Одинаковые новости из разных изданий склеиваются в одно событие, поэтому ничего не нужно искать и вводить вручную.`,
     v: () => `<div class="hv-src">
         <div class="hv-src__cloud">${SOURCES.map((s, i) => `<span style="--i:${i}">${esc(s)}</span>`).join('')}</div>
         <div class="hv-flow" aria-hidden="true"><i></i><i></i><i></i></div>
@@ -111,57 +105,6 @@ const SCENES = [
     }
   },
   {
-    // Сборка команды: правила дают кандидатов с весами, модель выбирает троих и пишет каждому задачу
-    t: 'Собирает команду под ваши задачи', ms: 15000, wide: true,
-    x: () => {
-      const T = S.team, ai = T.picked_by === 'ai' && T.ai;
-      if (T.selecting) return 'Альфи смотрит на профиль компании и вашу роль и выбирает, какие помощники будут полезнее всего. Это несколько секунд.';
-      return ai ? `По данным компании подошли ${T.members.length + (T.available || []).length} ${plural(T.members.length + (T.available || []).length, 'помощник', 'помощника', 'помощников')}. Альфи выбрал ${T.members.length} под роль «${esc(S.me.role_label)}» и дал каждому свою задачу. ${esc(T.ai.summary || '')}`
-        : `Помощники подобраны по данным компании и роли «${esc(S.me.role_label)}».${T.picked_by === 'custom' ? ' Состав вы меняли вручную.' : ''}`;
-    },
-    v: () => {
-      const T = S.team, ids = T.members.map((m) => m.id), skip = (T.ai && T.ai.skipped) || {};
-      const pool = [...T.members, ...(T.available || [])].filter((m) => !String(m.id).startsWith('own-')).sort((a, b) => (b.weight || 0) - (a.weight || 0)).slice(0, 8);
-      const max = Math.max(...pool.map((m) => m.weight || 0), 0.01);
-      return `<div class="hv-ai${T.selecting ? ' is-wait' : ''}">
-        <div class="hv-ai__brain"><span class="hv-ava" data-hk="alfi"></span><div><b>${T.selecting ? 'Альфи выбирает помощников…' : T.picked_by === 'ai' ? 'Команду выбрал Альфи' : 'Выбрано по данным компании'}</b><span>${esc(S.me.company.title.split(' · ')[0])} · ${esc(S.me.role_label)}</span></div><i class="hv-ai__scan" aria-hidden="true"></i></div>
-        <p class="hv-ai__h">Кандидаты и вес по данным компании</p>
-        <ul class="hv-pool">${pool.map((m, i) => `<li data-pc="${esc(m.id)}" class="${ids.includes(m.id) ? 'is-pick' : 'is-skip'}" style="--i:${i};--c:${esc(m.fur || '#7A3FE0')}">
-          <span class="hv-ava hv-ava--s" data-hk="${esc(kindFor(m))}"></span><b>${esc(m.name)}</b>
-          <i class="hv-w"><em style="--w:${Math.round((m.weight || 0) / max * 100)}%"></em></i>
-          ${!ids.includes(m.id) && skip[m.id] ? `<small class="hv-skip">${esc(skip[m.id])}</small>` : ''}
-        </li>`).join('')}</ul>
-        <p class="hv-ai__h">Команда</p>
-        <ol class="hv-slots">${T.members.map((m, i) => `<li class="hv-slot" data-slot="${esc(m.id)}" style="--c:${esc(m.fur || '#7A3FE0')}">
-          <div class="hv-slot__c"><span class="hv-ava" data-hk="${esc(kindFor(m))}"></span><div><b>${esc(m.name)}</b><small>${esc(m.watch)}</small></div></div>
-          <p class="hv-task"><span class="hv-task__ghost" aria-hidden="true">${esc(m.task || m.watch)}</span><span class="hv-task__t" data-type="${esc(m.task || m.watch)}"></span></p>
-          ${m.why_ai || m.why ? `<p class="hv-slot__why">${esc(cut(m.why_ai || m.why, 110))}</p>` : ''}
-        </li>`).join('')}</ol>
-      </div>`;
-    },
-    play: (el, alive) => {
-      const box = el.querySelector('.hv-ai'); if (!box || S.team.selecting) return;
-      const at = (ms, f) => setTimeout(() => { if (alive()) f(); }, reduce ? 0 : ms);
-      box.classList.add('is-scan');
-      at(1500, () => {
-        box.classList.remove('is-scan'); box.classList.add('is-pick');
-        $$('.hv-slot', box).forEach((slot, i) => at(i * 650, () => {
-          const from = box.querySelector(`[data-pc="${CSS.escape(slot.dataset.slot)}"]`);
-          slot.classList.add('is-on');
-          if (from && !reduce) {
-            const a = from.getBoundingClientRect(), b = slot.getBoundingClientRect();
-            slot.animate([{ transform: `translate(${a.left - b.left}px, ${a.top - b.top}px) scale(${Math.min(1, a.width / b.width)})`, opacity: .4 }, { transform: 'none', opacity: 1 }], { duration: 560, easing: 'cubic-bezier(.2,.9,.3,1.1)' });
-            from.classList.add('is-taken');
-          }
-          const t = slot.querySelector('.hv-task__t'), full = t.dataset.type;
-          if (reduce) { t.textContent = full; slot.classList.add('is-done'); return; }
-          let k = 0;
-          const iv = setInterval(() => { if (!alive()) { clearInterval(iv); return; } k += 2; t.textContent = full.slice(0, k); if (k >= full.length) { clearInterval(iv); slot.classList.add('is-done'); } }, 22);
-        }));
-      });
-    }
-  },
-  {
     t: 'Оставляет только то, что касается вас', x: () => `Каждое событие оценивается по профилю компании: отрасль, узкий ОКВЭД, факторы чувствительности, география, масштаб, значимость и доверие к источнику. Чужие отрасли и шум отсекаются порогом, затем Альфи уточняет задетые сферы. Из ${fmt(S.feed.stats.scanned)} новостей в ленте осталось ${S.feed.stats.picked}.`,
     v: () => {
       const st = S.feed.stats, max = Math.log10(st.scanned + 1);
@@ -169,7 +112,7 @@ const SCENES = [
       const top = S.items[0];
       return `<div class="hv-fun">
         <div class="hv-fun__rows">${rows.map(([n, l], i) => `<p style="--i:${i};--w:${Math.max(14, Math.log10(n + 1) / max * 100)}%" class="${i === 3 ? 'is-you' : ''}"><i></i><b data-to="${n}">0</b><span>${l}</span></p>`).join('')}</div>
-        ${top ? `<div class="hv-ex"><p class="hv-ex__k"><span class="c-kind is-${kindOf(top)}">${KIND[kindOf(top)]}</span>${esc(agentOf(top.helper).name)}</p><b>${esc(cut(top.headline || top.title, 90))}</b>
+        ${top ? `<div class="hv-ex"><p class="hv-ex__k"><span class="c-kind is-${kindOf(top)}">${KIND[kindOf(top)]}</span>${esc(ALFI.name)}</p><b>${esc(cut(top.headline || top.title, 90))}</b>
           <div class="hv-ex__r">${(top.reasons || []).slice(0, 3).map((r, i) => `<span style="--i:${i}">${esc(r.text)}</span>`).join('')}</div>
           ${(top.areas || []).length ? `<div class="hv-ex__a">${top.areas.slice(0, 3).map((a) => `<span class="c-area ${IMPACT[a.impact] || ''}"><i></i>${esc(a.label)}</span>`).join('')}</div>` : ''}</div>` : ''}
       </div>`;
@@ -179,7 +122,7 @@ const SCENES = [
     t: 'Разбирает событие как аналитик', x: () => 'Альфи составляет план и сам собирает данные: аналитику банка, контрагентов, группу компаний, уточнения пользователя и поиск. Потом пишет разбор, проверяет его по 10–11 правилам и отдаёт независимому критику. Если остались противоречия или неподтверждённые цифры, разбор честно помечается «Требует проверки».',
     v: () => `<div class="hv-pipe">
         <ol>${['Контекст', 'План', 'Данные', 'Черновик', '10–11 правил', 'Критик', 'Доработка', 'Готовность'].map((s, i) => `<li style="--i:${i}"><span>${i + 1}</span>${s}</li>`).join('')}</ol>
-        <div class="hv-tools">${['аналитика Альфа-Банка', 'прогнозы банка', 'поставщики и покупатели', 'группа компаний', 'уточнения компании', 'поиск новостей', 'поиск в интернете'].map((t, i) => `<span style="--i:${i}">${t}</span>`).join('')}</div>
+        <div class="hv-tools">${['аналитика Альфа-Банка', 'прогнозы банка', 'поставщики и покупатели', 'группа компаний', 'уточнения компании', 'поиск новостей', 'чтение первоисточника'].map((t, i) => `<span style="--i:${i}">${t}</span>`).join('')}</div>
       </div>`
   },
   {
@@ -216,7 +159,6 @@ function howShow(i, dir = 1) {
   if (!reduce) el.animate([{ opacity: 0, transform: `translateX(${28 * dir}px)` }, { opacity: 1, transform: 'none' }], { duration: 360, delay: old ? 120 : 0, easing: 'cubic-bezier(.2,.9,.3,1)', fill: 'backwards' });
   $$('[data-hk]', el).forEach((a) => mount(a, a.dataset.hk, 128));
   $$('[data-to]', el).forEach((b, k) => setTimeout(() => counter(b, +b.dataset.to), 250 + k * 180));
-  // сцена команды: сначала все кандидаты, потом выбранные подсвечиваются, остальные гаснут
   const token = (H.tok = (H.tok || 0) + 1);
   if (sc.play) sc.play(el, () => H.tok === token && how.open);
   el.classList.toggle('is-still', reduce);
@@ -269,8 +211,8 @@ how.addEventListener('keydown', (e) => {
   if (e.key === 'ArrowRight') { e.preventDefault(); if (H.i < SCENES.length - 1) howShow(H.i + 1); }
   if (e.key === 'ArrowLeft') { e.preventDefault(); if (H.i) howShow(H.i - 1, -1); }
 });
-// После входа в новую компанию окно открывается само, на шаге «Собирает команду»: так видно, какие помощники созданы
-function maybeHow() { try { if (!localStorage.getItem(howKey())) openHow(2); } catch (_) {} }
+// После входа в новую компанию окно открывается само с первого шага, потом только по кнопке
+function maybeHow() { try { if (!localStorage.getItem(howKey())) openHow(0); } catch (_) {} }
 
 function resetSummary() {
   H.prof = null;

@@ -7,7 +7,7 @@
 /* 1. Токены ---------------------------------------------------------------- */
 :root {
   /* Бренд (брендбук, стр. 49) */
-  --red: #EF3124;          /* Pantone 2035 — обязательный цвет */
+  --red: #EF3124;          /* Pantone 2035 - обязательный цвет */
   --red-hover: #D9281C;
   --red-press: #C21F14;
   --red-soft: rgba(239, 49, 36, .1);
@@ -198,7 +198,7 @@ body.is-collapsed .topbar__collapse .ic { transform: scaleX(-1); }
 }
 .btn:active:not(:disabled) { transform: scale(.97); }
 .btn:disabled { opacity: .4; }
-.btn--primary { background: var(--red); color: #fff; box-shadow: 0 8px 18px -10px rgba(239, 49, 36, .8); }
+.btn--primary { background: var(--red); color: #fff; box-shadow: none; }
 .btn--primary:hover { background: var(--red-hover); }
 .btn--primary:active { background: var(--red-press); }
 .btn--secondary { background: var(--surface); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line); }
@@ -344,7 +344,7 @@ body.is-collapsed .topbar__collapse .ic { transform: scaleX(-1); }
   font-size: 11px; font-weight: 700; display: inline-grid; place-items: center; animation: pop .4s var(--ease-out);
 }
 
-/* Активные фильтры: видны, только когда что-то выбрано; клик по токену — убрать */
+/* Активные фильтры: видны, только когда что-то выбрано; клик по токену - убрать */
 .tokens { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-top: 12px; animation: fade-in var(--t) var(--ease); }
 .tokens__found { font-size: 13px; color: var(--muted); margin-right: 4px; font-variant-numeric: tabular-nums; }
 .token {
@@ -361,7 +361,7 @@ body.is-collapsed .topbar__collapse .ic { transform: scaleX(-1); }
 .feed { position: relative; isolation: isolate; display: grid; gap: 36px; margin-top: 8px; }
 .feed[aria-busy="true"] { pointer-events: none; }
 
-/* Появление: секции по очереди, внутри «Нового» — карточки лесенкой */
+/* Появление: секции по очереди, внутри «Нового» - карточки лесенкой */
 .feed.is-entering > * { animation: rise .55s var(--ease-out) backwards; }
 .feed.is-entering > :nth-child(2) { animation-delay: .12s; }
 .feed.is-entering > :nth-child(n+3) { animation-delay: .2s; }
@@ -524,8 +524,8 @@ body.is-collapsed .topbar__collapse .ic { transform: scaleX(-1); }
 .more { display: flex; justify-content: center; margin-top: 20px; }
 
 /* 7. 3D-обложки ---------------------------------------------------------------
-   Объекты — студийные рендеры из фирменного шаблона (assets/3d, WebP с альфой),
-   сцены — полноформатные рендеры (assets/scenes). Фон .cover — «циклорама»:
+   Объекты - студийные рендеры из фирменного шаблона (assets/3d, WebP с альфой),
+   сцены - полноформатные рендеры (assets/scenes). Фон .cover - «циклорама»:
    светлая студия, мягкий пол, контактная тень. Наклон: JS пишет --px/--py
    (−0.5…0.5), поворот и сдвиг тени считает CSS.                                     */
 .cover {

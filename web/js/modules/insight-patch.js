@@ -61,10 +61,10 @@ function patch(live, next, changed) {
   });
 }
 
-export function patchReport(live, next) {
+export function patchReport(live, next, { highlight = true } = {}) {
   const changed = new Set();
   patch(live, next, changed);
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  if (!highlight || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   for (const element of changed) {
     element.animate([{ backgroundColor: 'rgba(210, 170, 77, .14)' }, { backgroundColor: getComputedStyle(element).backgroundColor }],
       { duration: 540, easing: 'ease-out' });

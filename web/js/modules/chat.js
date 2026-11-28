@@ -1,14 +1,16 @@
 import { $, reduce, cut, safeUrl, esc, toast, $$ } from './ui.js';
-import { ALFI, mount, agentOf } from './people.js';
+import { ALFI, mount } from './people.js';
 import { scene, stageEl } from './scene.js';
 import { S, byId } from './state.js';
-import { showCat } from './stage.js';
 import { API } from './api.js';
+import { refreshChats, markChat, onOpenThread } from './chats.js';
+import { offerChips } from './offers.js';
 
-/* ---------- Чат: сцена с командой переезжает в панель чата ---------- */
+/* ---------- Чат: сцена с прошлыми чатами переезжает в панель чата ----------
+   Панель широкая: слева узкая колонка с Альфи и прошлыми чатами, справа сама переписка.
+   Ту же панель (без сцены) окно разбора может забрать к себе: справа и для вопросов, и при правке текста. */
 const chat = $('#aChat'), log = $('#aLog');
 const chatTitle = $('#aChatTitle'), chatSt = $('#aChatSt'), chatAva = $('#aChatAva');
-let catBeforeChat = null;
 let chatAgent = ALFI;
 const sideEl = $('#aSide'), dock = $('#aChatDock'), chatPanel = $('#aChatPanel'), plate = chat.querySelector('.a-chat__plate');
 const holder = document.createElement('div');
@@ -20,7 +22,7 @@ function pinSide() {
   sideEl.classList.toggle('is-pinned', on); holder.classList.toggle('is-pinned', on);
   if (!on) return;
   const r = feedEl.getBoundingClientRect(), cols = getComputedStyle(feedEl).gridTemplateColumns.split(' ');
-  const col = parseFloat(cols[cols.length - 1]) || 344;
+  const col = parseFloat(cols[cols.length - 1]) || 304;
   const top = Math.max(r.top + scrollY, (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--topbar-h')) || 64) + 16);
   const root = document.documentElement.style;
   root.setProperty('--side-top', Math.round(top) + 'px');
@@ -33,6 +35,8 @@ PIN.addEventListener('change', pinSide);
 addEventListener('resize', pinSide);
 const DOCK_MIN = 1100, EASE = 'cubic-bezier(.22,1,.36,1)', MOVE_MS = 560;
 let docked = false, closing = null, moveAnim = null;
+// Высота сцены с котом на странице до перелёта в док: при закрытии чата кот плавно вырастает обратно до неё
+let petPageHeight = 0;
 const dur = (ms) => (reduce ? 0 : ms);
 function moving(anim, ms, holdScene = true) {
   moveAnim = anim;
@@ -40,21 +44,32 @@ function moving(anim, ms, holdScene = true) {
   if (holdScene && scene && scene.hold) scene.hold(ms);
   anim.finished.catch(() => {}).then(() => { if (moveAnim === anim) { chat.classList.remove('is-moving'); moveAnim = null; } });
 }
+// В доке колонка уже, чем на странице: перелёт двигает её и плавно сужает, сцена с котом тоже ниже
+function flight(from, to) {
+  const petFrom = from.pet, petTo = sideEl.querySelector('.a-pet')?.getBoundingClientRect();
+  const keyframes = [
+    { transform: `translate(${from.box.left - to.left}px, ${from.box.top - to.top}px)`, width: from.box.width + 'px' },
+    { transform: 'none', width: to.width + 'px' }
+  ];
+  const pet = sideEl.querySelector('.a-pet');
+  if (pet && petFrom && petTo) pet.animate([{ height: petFrom.height + 'px' }, { height: petTo.height + 'px' }], { duration: dur(MOVE_MS), easing: EASE });
+  return sideEl.animate(keyframes, { duration: dur(MOVE_MS), easing: EASE });
+}
 function openShell(holdScene) {
   if (chat.open) return;
   docked = innerWidth >= DOCK_MIN;
   chat.classList.toggle('is-docked', docked);
   if (!docked) { chat.showModal(); return; }
-  const from = sideEl.getBoundingClientRect();
-  holder.style.height = from.height + 'px';
+  const from = { box: sideEl.getBoundingClientRect(), pet: sideEl.querySelector('.a-pet')?.getBoundingClientRect() };
+  petPageHeight = from.pet?.height || 0;
+  holder.style.height = from.box.height + 'px';
   sideEl.after(holder);
-  chat.style.setProperty('--side-w', from.width + 'px');
   chat.classList.add('is-moving');
   dock.appendChild(sideEl);
   chat.showModal();
   dock.scrollTop = 0;
   const to = sideEl.getBoundingClientRect();
-  moving(sideEl.animate([{ transform: `translate(${from.left - to.left}px, ${from.top - to.top}px)` }, { transform: 'none' }], { duration: dur(MOVE_MS), easing: EASE }), dur(MOVE_MS) + 40, holdScene);
+  moving(flight(from, to), dur(MOVE_MS) + 40, holdScene);
   plate.animate([{ transform: 'translateX(100%)' }, { transform: 'none' }], { duration: dur(MOVE_MS), easing: EASE });
   chatPanel.animate([{ transform: 'translateX(48px)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: dur(460), delay: dur(120), easing: EASE, fill: 'backwards' });
 }
@@ -73,10 +88,15 @@ async function closeChat(instant) {
   const opts = { duration: 460, easing: 'cubic-bezier(.45,0,.2,1)', fill: 'forwards' };
   chat.classList.add('is-closing');
   const anims = [
-    sideEl.animate([{ transform: 'none' }, { transform: `translate(${dx}px, ${dy}px)` }], opts),
+    sideEl.animate([{ transform: 'none', width: from.width + 'px' }, { transform: `translate(${dx}px, ${dy}px)`, width: to.width + 'px' }], opts),
     plate.animate([{ transform: 'none' }, { transform: 'translateX(100%)' }], opts),
     chatPanel.animate([{ transform: 'none', opacity: 1 }, { transform: 'translateX(48px)', opacity: 0 }], { ...opts, duration: 260 })
   ];
+  const pet = sideEl.querySelector('.a-pet');
+  const petNow = pet?.getBoundingClientRect().height || 0;
+  if (pet && petPageHeight && petNow) {
+    anims.push(pet.animate([{ height: petNow + 'px' }, { height: petPageHeight + 'px' }], opts));
+  }
   moving(anims[0], opts.duration + 200);
   closing = Promise.all(anims.map((a) => a.finished)).catch(() => {});
   const gen = S.sessionGen;
@@ -93,8 +113,7 @@ async function closeChat(instant) {
 }
 chat.addEventListener('close', () => {
   undock();
-  if (catBeforeChat) showCat(agentOf(catBeforeChat));
-  catBeforeChat = null;
+  markChat(undefined);
 });
 chat.addEventListener('cancel', (e) => { e.preventDefault(); closeChat(); });
 
@@ -104,7 +123,7 @@ chat.addEventListener('cancel', (e) => { e.preventDefault(); closeChat(); });
 const TOOL_T = {
   get_company_profile: 'профиль компании', get_counterparties: 'поставщики и покупатели', get_group_structure: 'группа компаний',
   get_linked_companies: 'связанные компании', search_news: 'поиск по новостям', get_news: 'текст новости',
-  search_bank_analytics: 'аналитика Альфа-Банка', get_bank_forecasts: 'прогнозы банка', web_search: 'поиск в интернете', fetch_page: 'чтение страницы'
+  search_bank_analytics: 'аналитика Альфа-Банка', get_bank_forecasts: 'прогнозы банка', fetch_page: 'чтение страницы'
 };
 const toolT = (t) => TOOL_T[t] || t;
 const REF_RX = /\[((?:news|bank|web|feat|data|user):[^\]\s]+)\]/g;
@@ -192,15 +211,20 @@ function answerHTML(text, refs) {
   flush();
   return out.join('') + (order.length ? `<details class="c-srcbox"><summary>Источники · ${order.length}</summary>${srcList(refs, order, scope)}</details>` : '');
 }
-/* У каждого помощника и каждого события своя изолированная переписка (helper + news_id).
-   Переключили помощника или событие — показали его панель, ответ, который ещё идёт у другого, дописывается в фоне. */
+/* У общего чата и у каждого события своя переписка с Альфи (news_id).
+   Переключили событие - показали его панель, ответ, который ещё идёт у другого, дописывается в фоне.
+   В режиме правки разбора своя панель «edit::id»: она живёт только на устройстве и отвечает правками в документе. */
 const panes = new Map(), runs = new Map();
-const helperKey = (a) => (a && !a.all ? a.id : 'alfi');
-const chatId = (a, ctxId = S.chatCtx) => helperKey(a) + (ctxId ? '::' + ctxId : '');
+let editor = null;
+const chatId = (a, ctxId = S.chatCtx) => (editor ? 'edit::' + editor.id : 'alfi' + (ctxId ? '::' + ctxId : ''));
+// Переписка по сводке: контекст 'dg:<id>', а не id новости
+const DIGEST_PREFIX = 'dg:';
+const isDigestCtx = (ctxId) => typeof ctxId === 'string' && ctxId.startsWith(DIGEST_PREFIX);
+const digestOf = (ctxId) => ctxId.slice(DIGEST_PREFIX.length);
 function chatQuery(a, ctxId = S.chatCtx) {
   const qs = new URLSearchParams();
-  if (a && !a.all) qs.set('helper', a.id);
-  if (ctxId) qs.set('news_id', ctxId);
+  if (isDigestCtx(ctxId)) qs.set('digest_id', digestOf(ctxId));
+  else if (ctxId) qs.set('news_id', ctxId);
   const s = qs.toString();
   return '/api/chat' + (s ? '?' + s : '');
 }
@@ -211,8 +235,8 @@ function pane(a, ctxId = S.chatCtx) {
     p = document.createElement('div');
     p.className = 'c-pane';
     p.dataset.pane = id;
-    p.dataset.helper = helperKey(a);
     p.dataset.news = ctxId || '';
+    if (editor) p.dataset.edit = editor.id;
     p.hidden = true;
     log.appendChild(p);
     panes.set(id, p);
@@ -227,92 +251,257 @@ function bot(html, p = pane(chatAgent)) {
   p.appendChild(el);
   return el;
 }
-const me = (q, p = pane(chatAgent)) => p.insertAdjacentHTML('beforeend', `<div class="a-msg a-msg--me">${esc(q)}</div>`);
-const agentStatus = (a) => (a.all ? 'По данным компании и аналитике банка' : a.watch);
+
+/* ---------- Вложения к сообщению ----------
+   Новость или разбор («Прикреплено: …») и выделенный фрагмент текста (строки с «> »).
+   В тексте сообщения они хранятся простыми строками, поэтому и история с сервера показывается так же, плашками. */
+const attEl = $('#aChatAtt');
+let attachments = [];
+const ATTACH_LINE = /^Прикреплено:\s*(.+)$/;
+const QUOTE_LINE = /^>\s?(.*)$/;
+const DOC_IC = '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M13.5 3.5H8A2.5 2.5 0 0 0 5.5 6v12A2.5 2.5 0 0 0 8 20.5h8a2.5 2.5 0 0 0 2.5-2.5V8.5z M13.5 3.5v5h5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>';
+const QUOTE_IC = '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M5 12h9M5 17h11" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>';
+
+function chipHTML(att, removable, index) {
+  const isQuote = att.kind === 'quote';
+  const label = isQuote ? 'Фрагмент' : att.label || 'Новость';
+  const text = isQuote ? cut(att.text, 160) : att.title;
+  const remove = removable ? `<button type="button" class="c-chip__x" data-att-x="${index}" aria-label="Убрать вложение"><svg class="ic"><use href="#i-close"/></svg></button>` : '';
+  return `<span class="c-chip${isQuote ? ' is-quote' : ''}"><span class="c-chip__ic">${isQuote ? QUOTE_IC : DOC_IC}</span><span class="c-chip__b"><span class="c-chip__k">${esc(label)}</span><span class="c-chip__t">${esc(text)}</span></span>${remove}</span>`;
+}
+function paintAttachments(animateIndex = -1) {
+  attEl.hidden = !attachments.length;
+  attEl.innerHTML = attachments.map((att, index) => chipHTML(att, true, index)).join('');
+  if (animateIndex < 0 || reduce) return;
+  const chip = attEl.children[animateIndex];
+  if (chip) chip.animate([{ opacity: 0, transform: 'translateY(10px) scale(.96)' }, { opacity: 1, transform: 'none' }], { duration: 360, delay: 180, easing: 'cubic-bezier(.2,.9,.3,1.2)', fill: 'backwards' });
+}
+function focusInput() {
+  const gen = S.sessionGen;
+  setTimeout(() => {
+    if (gen === S.sessionGen && isShown()) $('#aChatInput').focus({ preventScroll: true });
+  }, reduce ? 0 : 380);
+}
+// Новость или разбор прикрепляется один раз: повторный клик не плодит одинаковые плашки
+function attachNews(id, label = 'Новость') {
+  const it = byId(id);
+  if (!it) return;
+  attachments = attachments.filter((att) => att.kind !== 'news');
+  attachments.unshift({ kind: 'news', id, label, title: cut(it.headline || it.title, 120) });
+  paintAttachments(0);
+  focusInput();
+}
+function attachDigest(id, title) {
+  attachments = attachments.filter((att) => att.kind !== 'news');
+  attachments.unshift({ kind: 'news', id, label: 'Сводка', title: cut(title || 'Сводка новостей', 120) });
+  paintAttachments(0);
+  focusInput();
+}
+function attachQuote(text) {
+  const clean = String(text || '').replace(/\s+/g, ' ').trim().slice(0, 700);
+  if (!clean) return;
+  attachments = attachments.filter((att) => !(att.kind === 'quote' && att.text === clean));
+  attachments.push({ kind: 'quote', text: clean });
+  paintAttachments(attachments.length - 1);
+  focusInput();
+}
+function clearAttachments() {
+  attachments = [];
+  paintAttachments();
+}
+attEl.addEventListener('click', (event) => {
+  const remove = event.target.closest('[data-att-x]');
+  if (!remove) return;
+  attachments.splice(+remove.dataset.attX, 1);
+  paintAttachments();
+  $('#aChatInput').focus({ preventScroll: true });
+});
+
+function composeMessage(question) {
+  const lines = [];
+  for (const att of attachments) {
+    if (att.kind === 'news') lines.push(`Прикреплено: ${att.label} «${att.title}»`);
+    else lines.push('> ' + att.text);
+  }
+  lines.push(question);
+  return lines.join('\n');
+}
+function splitMessage(text) {
+  const chips = [];
+  const rest = [];
+  for (const line of String(text || '').split('\n')) {
+    const attached = line.match(ATTACH_LINE);
+    const quoted = line.match(QUOTE_LINE);
+    if (attached) {
+      const parts = attached[1].match(/^(\S+)\s+«(.*)»$/);
+      chips.push({ kind: 'news', label: parts ? parts[1] : 'Новость', title: parts ? parts[2] : attached[1] });
+    } else if (quoted) chips.push({ kind: 'quote', text: quoted[1] });
+    else rest.push(line);
+  }
+  return { chips, text: rest.join('\n').trim() };
+}
+function me(q, p = pane(chatAgent)) {
+  const { chips, text } = splitMessage(q);
+  const chipsHTML = chips.length ? `<div class="a-msg__att">${chips.map((att) => chipHTML(att, false)).join('')}</div>` : '';
+  p.insertAdjacentHTML('beforeend', `<div class="a-msg a-msg--me">${chipsHTML}${text ? `<div class="a-msg__q">${esc(text)}</div>` : ''}</div>`);
+}
+
+const agentStatus = (a) => (editor ? `Правит текст ${isDigestCtx(editor.id) ? 'сводки' : 'разбора'} по вашей просьбе` : a.all ? 'По данным компании и аналитике банка' : a.watch);
 function paintSugg() {
-  const ctx = S.chatCtx ? byId(S.chatCtx) : null, a = chatAgent;
-  const list = ctx ? ['Что это меняет для нас?', 'Что говорит Альфа-Банк?', 'Какие условия нужны для роста?', 'Что сделать в первую очередь?']
-    : a.all ? ['Что важно на этой неделе?', 'Как ставка ЦБ влияет на наши кредиты?', 'Какие риски у наших контрагентов?', 'Что прогнозирует Альфа-Банк по курсу?']
-    : [`Что нового по теме «${a.name}»?`, `Почему «${a.name}» в нашей команде?`, 'Какой главный риск сейчас?', 'Что говорит аналитика банка?'];
+  const onDigest = isDigestCtx(S.chatCtx);
+  const ctx = onDigest ? { digest: true } : S.chatCtx ? byId(S.chatCtx) : null, a = chatAgent;
+  const editHints = onDigest
+    ? ['Добавь пункт в «Что сделать»', 'Сократи общую картину до двух предложений', 'Перепиши темы проще для руководителя']
+    : ['Добавь пункт в «Что сделать»', 'Сократи раздел «Что случилось»', 'Перепиши проще для руководителя'];
+  const list = editor ? editHints
+    : onDigest ? ['Что из этого самое срочное?', 'Как это вместе скажется на наших деньгах?', 'Что поручить команде на этой неделе?']
+    : ctx ? ['Что это меняет для нас?', 'Что говорит Альфа-Банк?', 'Что сделать в первую очередь?']
+    : a.all ? ['Что важно на этой неделе?', 'Как ставка ЦБ влияет на наши кредиты?', 'Какие риски у наших контрагентов?']
+    : [`Что нового по теме «${a.name}»?`, 'Какой главный риск сейчас?', 'Что говорит аналитика банка?'];
   const used = !!pane(a, S.chatCtx).querySelector('.a-msg--me');
-  $('#aChatSugg').hidden = used && !ctx;
-  $('#aChatSugg').innerHTML = list.slice(0, 3).map((s) => `<button type="button" data-q="${esc(s)}">${esc(s)}</button>`).join('');
-  const c = $('#aChatCtx');
-  c.hidden = !ctx;
-  if (ctx) c.innerHTML = `<span>Обсуждаем событие: <b>${esc(cut(ctx.headline || ctx.title, 76))}</b></span><button type="button" data-ctx-clear aria-label="Перейти в общий чат без события"><svg class="ic ic--sm"><use href="#i-close"/></svg></button>`;
+  $('#aChatSugg').hidden = used && !ctx && !editor;
+  $('#aChatSugg').innerHTML = list.map((s) => `<button type="button" data-q="${esc(s)}">${esc(s)}</button>`).join('');
+  $('#aChatInput').placeholder = editor ? 'Попросите добавить, переписать или сократить текст'
+    : onDigest ? 'Спросите про события сводки' : 'Спросите или уточните факт о компании';
 }
 async function loadHistory(a, ctxId = S.chatCtx) {
   const gen = S.sessionGen;
   const p = pane(a, ctxId);
   if (p.dataset.loaded) return;
   p.dataset.loaded = '1';
+  if (p.dataset.edit) {
+    const what = p.dataset.edit.startsWith(DIGEST_PREFIX) ? 'сводки' : 'разбора';
+    bot(`<p>Помогу с текстом ${what}: попросите добавить пункт, переписать абзац или сократить раздел. Текст можно править и самому, прямо в документе.</p>`, p);
+    return;
+  }
   try {
     const h = await API.get(chatQuery(a, ctxId));
     if (gen !== S.sessionGen) return;
     for (const m of h.items || []) {
       if (m.role === 'user') me(String(m.content || ''), p);
-      else bot(answerHTML(String(m.content || ''), m.refs || {}), p);
+      else bot(answerHTML(String(m.content || ''), m.refs || {}) + offerChips(m.offers), p);
     }
-    if ((h.items || []).length) p.insertAdjacentHTML('afterbegin', '<p class="c-sep">Прошлая переписка по этому контексту</p>');
+    if ((h.items || []).length) p.insertAdjacentHTML('afterbegin', '<p class="c-sep">Прошлая переписка</p>');
   } catch (_) {}
   if (gen !== S.sessionGen) return;
-  if (!p.children.length) {
-    const ctx = ctxId ? byId(ctxId) : null;
-    bot(ctx
-      ? `<p>Диалог привязан к событию «${esc(cut(ctx.headline || ctx.title, 90))}». Можно задавать вопросы или уточнить факты о вашей компании — Альфи учтёт их при разборе.</p>`
-      : a.all
-        ? `<p>Альфи отвечает с учётом профиля «${esc(S.me ? S.me.company.title : 'компании')}»: отрасль, ВЭД, продукты банка, контрагенты и группа. В ответах есть ссылки на новости и аналитику Альфа-Банка.</p>`
-        : `<p><b>${esc(a.name)}</b> ${a.task ? `отвечает за тему: ${esc(a.task)}.` : `следит за темой: ${esc(a.watch)}.`}</p>${a.why_ai || a.why ? `<p class="c-meta">В команде, потому что ${esc((a.why_ai || a.why).replace(/^./, (c) => c.toLowerCase()))}</p>` : ''}`, p);
+  // У чата по событию нет приветствия: новость прикреплена к полю ввода, первый вопрос пишет человек
+  if (!p.children.length && !ctxId) {
+    bot(a.all
+      ? `<p>Альфи отвечает с учётом профиля «${esc(S.me ? S.me.company.title : 'компании')}»: отрасль, ВЭД, продукты банка, контрагенты и группа. В ответах есть ссылки на новости и аналитику Альфа-Банка.</p>`
+      : `<p><b>${esc(a.name)}</b> ${a.task ? `отвечает за тему: ${esc(a.task)}.` : `следит за темой: ${esc(a.watch)}.`}</p>`, p);
   }
   if (p === pane(chatAgent, S.chatCtx)) scrollLog();
 }
-function openChat(person, ctxId) {
-  if (!S.me) { document.dispatchEvent(new Event('alfi:login')); return; }
-  const opening = !chat.open;
-  if (opening) catBeforeChat = S.cat;
-  if (person) chatAgent = person;
-  if (ctxId !== undefined) S.chatCtx = ctxId;
-  chatTitle.textContent = chatAgent.name;
+
+/* ---------- Где показана панель чата ----------
+   Обычно в своём окне. Разбор может забрать её к себе (host), тогда окно чата не открывается и сцены нет. */
+let host = null;
+const isShown = () => chat.open || !!host;
+function hostChat(container) {
+  host = container;
+  container.appendChild(chatPanel);
+  chatPanel.classList.add('is-hosted');
+}
+function releaseChat() {
+  if (!host) return;
+  host = null;
+  editor = null;
+  chatPanel.classList.remove('is-hosted');
+  chat.appendChild(chatPanel);
+  clearAttachments();
+}
+// editor: { id, run(question, quote) → Promise<{ reply, ops }> }. Пока он задан, сообщения уходят ему, а не в обычный чат
+function setEditor(next) {
+  editor = next;
+}
+
+function paintHead() {
+  chatTitle.textContent = editor ? `${chatAgent.name} · правка текста` : chatAgent.name;
   chatSt.textContent = agentStatus(chatAgent);
   mount(chatAva, chatAgent.kind);
-  mount($('#aFabBuddy'), chatAgent.kind, 160);
+  $('#aChatClear').hidden = !!editor;
+}
+
+function openChat(person, ctxId) {
+  if (!S.me) { document.dispatchEvent(new Event('alfi:login')); return; }
+  const opening = !chat.open && !host;
+  const previous = chatId(chatAgent, S.chatCtx);
+  if (person) chatAgent = person;
+  if (ctxId !== undefined) S.chatCtx = ctxId;
+  // Другая переписка: вложения от прошлой не переезжают
+  if (!opening && previous !== chatId(chatAgent, S.chatCtx)) clearAttachments();
+  paintHead();
+  if (!host) mount($('#aFabBuddy'), chatAgent.kind, 160);
   const cur = pane(chatAgent, S.chatCtx);
   panes.forEach((p) => { p.hidden = p !== cur; });
   if (!reduce) cur.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200 });
   paintSugg();
-  const changing = chatAgent.id !== S.cat;
-  if (opening) openShell(!changing);
-  if (changing) showCat(chatAgent, opening);
+  markChat(S.chatCtx);
+  if (!host && opening) openShell(true);
   loadHistory(chatAgent, S.chatCtx);
   scrollLog();
-  const gen = S.sessionGen;
-  setTimeout(() => {
-    if (gen === S.sessionGen && chat.open) $('#aChatInput').focus({ preventScroll: true });
-  }, reduce ? 0 : 380);
+  focusInput();
 }
+onOpenThread((agent, newsId) => openChat(agent, newsId));
+
+function waitingBubble(p) {
+  const t = bot('<span class="a-typing"><i></i><i></i><i></i></span><p class="c-tools"></p>', p);
+  return t.querySelector('.a-msg__b');
+}
+
+async function askEditor(q, p, id) {
+  const current = editor;
+  const quote = attachments.filter((att) => att.kind === 'quote').map((att) => att.text).join('\n');
+  const message = composeMessage(q);
+  me(message, p);
+  clearAttachments();
+  const b = waitingBubble(p);
+  b.querySelector('.c-tools').textContent = isDigestCtx(current.id) ? 'Правлю текст сводки' : 'Правлю текст разбора';
+  scrollLog();
+  const run = { done: null };
+  runs.set(id, run);
+  try {
+    const result = await current.run(q, quote);
+    const applied = result.applied || 0;
+    const note = applied ? `<p class="c-meta">Изменений в тексте: ${applied}. Они подсвечены в документе</p>` : '';
+    b.innerHTML = `<p>${esc(result.reply || 'Готово')}</p>${note}`;
+  } catch (error) {
+    b.innerHTML = `<p class="c-err">Не получилось внести правку: ${esc(error.message)}. Текст можно поправить вручную.</p>`;
+  } finally {
+    runs.delete(id);
+    scrollLog();
+  }
+}
+
 function say(q) {
   if (!S.me) return;
   const a = chatAgent, ctxId = S.chatCtx || null, id = chatId(a, ctxId);
   if (runs.get(id)) { toast(`${a.name} ещё отвечает на прошлый вопрос`); return; }
-  openChat();
+  if (!isShown()) openChat();
   const p = pane(a, ctxId);
-  me(q, p);
+  if (editor) { askEditor(q, p, id); return; }
+  const message = composeMessage(q);
+  me(message, p);
+  clearAttachments();
   if (!ctxId) $('#aChatSugg').hidden = true;
-  const t = bot('<span class="a-typing"><i></i><i></i><i></i></span><p class="c-tools"></p>', p);
-  const b = t.querySelector('.a-msg__b'), tl = () => b.querySelector('.c-tools');
+  const b = waitingBubble(p), tl = () => b.querySelector('.c-tools');
   const follow = () => { if (!p.hidden) scrollLog(); };
   follow();
   const used = [];
-  const run = API.stream('/api/chat', { method: 'POST', body: { message: q, news_id: ctxId, helper: p.dataset.helper === 'alfi' ? null : p.dataset.helper }, onEvent: (type, ev) => {
+  const body = isDigestCtx(ctxId)
+    ? { message: message.slice(0, 2000), news_id: null, digest_id: digestOf(ctxId) }
+    : { message: message.slice(0, 2000), news_id: ctxId };
+  const run = API.stream('/api/chat', { method: 'POST', body, onEvent: (type, ev) => {
     const d = ev.data || {};
     if (type === 'tool' && tl()) { used.push(toolT(d.tool)); tl().textContent = 'Смотрим: ' + used.join(', '); }
     else if (type === 'guard' && tl()) tl().textContent = ev.title + (d.text ? `. ${d.text}` : '');
     else if (type === 'final') {
-      const clarNote = d.clarification_saved && ctxId
+      const clarNote = d.clarification_saved && ctxId && !isDigestCtx(ctxId)
         ? `<p class="c-clar"><button type="button" class="btn btn--secondary" data-ins-refresh="${esc(ctxId)}">Обновить разбор с учётом уточнения</button></p>`
         : '';
-      b.innerHTML = answerHTML(d.text, d.refs) + clarNote;
+      b.innerHTML = answerHTML(d.text, d.refs) + offerChips(d.offers) + clarNote;
       if (p.hidden) toast(`Ответ готов: ${a.name}`);
+      refreshChats();
     } else if (type === 'error') b.innerHTML = `<p class="c-err">Не получилось ответить: ${esc(d.message || ev.title)}. Попробуйте ещё раз.</p>`;
     follow();
   } });
@@ -320,19 +509,18 @@ function say(q) {
   run.done.catch((e) => { b.innerHTML = `<p class="c-err">${esc(e.message)}</p>`; }).finally(() => { if (runs.get(id) === run) { runs.delete(id); follow(); } });
 }
 chat.addEventListener('click', (e) => {
-  if (e.target === chat || e.target.closest('.a-chat__x')) { closeChat(); return; }
-  if (e.target.closest('[data-ctx-clear]')) {
-    S.chatCtx = null;
-    const cur = pane(chatAgent, null);
-    panes.forEach((p) => { p.hidden = p !== cur; });
-    paintSugg();
-    loadHistory(chatAgent, null);
+  if (e.target === chat) closeChat();
+});
+chatPanel.addEventListener('click', (e) => {
+  if (e.target.closest('.a-chat__x')) {
+    if (host) document.dispatchEvent(new Event('alfi:chat-hide'));
+    else closeChat();
     return;
   }
   const refBtn = e.target.closest('[data-ins-refresh]');
   if (refBtn) {
     const nid = refBtn.dataset.insRefresh;
-    closeChat(true);
+    if (!host) closeChat(true);
     document.dispatchEvent(new CustomEvent('alfi:open-insight', { detail: { id: nid, force: true } }));
   }
 });
@@ -342,10 +530,20 @@ $('#aChatClear').addEventListener('click', async (e) => {
   delete btn.dataset.armed;
   try { await API.del(chatQuery(a, ctxId)); } catch (error) { if (error.name !== 'AbortError') toast(error.message); return; }
   p.innerHTML = ''; delete p.dataset.loaded; loadHistory(a, ctxId);
+  refreshChats();
   toast('Переписка удалена');
 });
-$('#aChatForm').addEventListener('submit', (e) => { e.preventDefault(); const v = $('#aChatInput').value.trim(); if (v) { say(v); $('#aChatInput').value = ''; } });
-$('#aFab').addEventListener('click', () => openChat(agentOf(S.cat), null));
+$('#aChatForm').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const input = $('#aChatInput');
+  let question = input.value.trim();
+  // Только фрагмент без вопроса: тоже можно отправить, вопрос подставляется по смыслу
+  if (!question && attachments.some((att) => att.kind === 'quote')) question = editor ? 'Перепиши этот фрагмент понятнее' : 'Объясни этот фрагмент';
+  if (!question) return;
+  say(question);
+  input.value = '';
+});
+$('#aFab').addEventListener('click', () => openChat(ALFI, null));
 new IntersectionObserver(([e]) => { $('#aFab').hidden = e.isIntersecting; }, { threshold: 0.15 }).observe(stageEl);
 /* Плавающий Альфи не ложится на кнопки карточек. Листают вниз: уезжает. Остановились или листают вверх: возвращается,
    а если под ним оказалась кнопка («Прочитано», «Задать вопрос»), приподнимается над ней или прячется */
@@ -377,17 +575,16 @@ const fabFit = (() => {
 new MutationObserver(fabFit).observe(fabEl, { attributes: true, attributeFilter: ['hidden'] });
 
 function resetChat() {
-  catBeforeChat = null;
   closing = null;
   chat.classList.remove('is-closing');
   undock();
-  $('#aChatCtx').replaceChildren();
-  $('#aChatCtx').hidden = true;
+  releaseChat();
   if (chat.open) chat.close();
   chatAgent = ALFI;
   panes.clear();
   runs.clear();
   log.replaceChildren();
+  clearAttachments();
   $('#aChatInput').value = '';
   $('#aChatSugg').replaceChildren();
   chatTitle.textContent = ALFI.name;
@@ -397,4 +594,4 @@ function resetChat() {
   delete $('#aChatClear').dataset.armed;
 }
 
-export { openChat, say, chat, closeChat, fabFit, KIND_T, resetChat };
+export { openChat, say, chat, closeChat, fabFit, KIND_T, resetChat, attachNews, attachDigest, attachQuote, hostChat, releaseChat, setEditor, clearAttachments };

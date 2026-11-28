@@ -5,6 +5,8 @@
   const legacy = window.Mascot;
   const HEIGHT = 2.18;
   const MODEL_RENDER_SIZE = 640; // Canonical source: shape and facial detail do not depend on display size.
+  const ALFI_PORTRAIT = new URL('../img/home/alfi-story.webp', document.currentScript.src).href;
+  const BUSINESS_ACCESSORY = 4;
   const VARIANTS = Object.freeze([
     { id: 'reference', index: 0, name: 'Альфи · Исходная модель' },
     { id: 'soft', index: 1, name: 'Альфи · Мягкий винил' },
@@ -376,6 +378,54 @@ float specs(vec3 h) {
   float ring=length(vec2(length(l.xy)-0.143*s,l.z))-0.015*s;
   return min(ring,bridge);
 }
+const float FRAME = 7.0, SHIRT = 9.0, TIE = 12.0;
+
+void addLayer(inout vec2 hit, float distanceToLayer, float material) {
+  if (distanceToLayer < hit.x) hit = vec2(distanceToLayer, material);
+}
+
+float graphiteFrames(vec3 h) {
+  vec3 q = vec3(abs(h.x-HEAD.x), h.y, h.z);
+  vec2 lens = q.xy-vec2(.254,1.313);
+  float depth = .508-.37*q.x*q.x;
+  float rim = roundedBox(lens,vec2(.118,.068),.058);
+  float frame = length(vec2(rim,q.z-depth))-.024;
+  float bridge = capsule(q,vec3(0.,1.356,.516),vec3(.091,1.339,.505),.020);
+  float hinge = capsule(q,vec3(.413,1.353,.449),vec3(.543,1.365,.309),.021);
+  float temple = capsule(q,vec3(.543,1.365,.309),vec3(.606,1.345,.122),.021);
+  return min(min(hinge,temple),min(frame,bridge));
+}
+
+void businessAttire(vec3 p, vec3 h, float body, inout vec2 hit) {
+  if (h.y>1.02) addLayer(hit,graphiteFrames(h),FRAME);
+  if (p.y>1.50 || p.y<.16) return;
+
+  float ax = abs(p.x);
+  float arc = pow(min(ax/.435,1.),1.5);
+  float lower = 1.005+.049*arc;
+  float upper = 1.122+.019*arc;
+  float neckEdge = (length(vec2(p.x/.421,(p.z-.014)/.399))-1.)*.399;
+  addLayer(hit,smax(neckEdge,max(lower-p.y,p.y-upper),.015),SHIRT);
+
+  // Сплошная белая подкладка под отворотами, чтобы шерсть не проступала у узла галстука.
+  vec2 uv = vec2(ax,p.y);
+  float chestZ = .435-.86*p.x*p.x+.13*(1.-p.y);
+  float backing = triangle(uv,vec2(-.030,.908),vec2(-.030,1.095),vec2(.342,1.101));
+  addLayer(hit,smax(abs(p.z-chestZ)-.015,backing,.012),SHIRT);
+  float corner = triangle(uv,vec2(-.008,1.013),vec2(.302,1.110),vec2(.163,.871));
+  float foldZ = chestZ+.024+.045*(1.-smoothstep(.88,1.10,p.y));
+  addLayer(hit,smax(abs(p.z-foldZ)-.014,corner,.014),SHIRT);
+
+  vec2 tie = vec2(p.x-.003,p.y);
+  float width = .055+.065*(.98-tie.y);
+  float blade = max(abs(tie.x)-width,max(tie.y-.952,.335+abs(tie.x)*.83-tie.y));
+  float front = .08-p.z;
+  addLayer(hit,smax(body-.092,max(blade,front),.009),TIE);
+  float knot = trapezoid(tie-vec2(0.,.970),.046,.078,.052);
+  float faceZ = .493+.012*(1.-min(abs(tie.x)/.078,1.));
+  addLayer(hit,smax(knot,abs(p.z-faceZ)-.027,.012),TIE);
+}
+
 // Materials: 1 torso/head, 2 ink, 3 gold, 4 coin, 5 limbs, 6 glasses.
 vec2 scene(vec3 p) {
   vec3 h=headPoint(p-vec3(0.0,0.270,0.0));
@@ -399,6 +449,10 @@ vec2 scene(vec3 p) {
   vec3 noseSize=uVariant<0.5?vec3(0.061,0.054,0.034):vec3(0.043,0.037,0.027);
   float nose=ellipse(h-noseAt,noseSize);
   if(nose<hit.x) hit=vec2(nose,2.0);
+  if (uAcc == 4.0) {
+    businessAttire(p,h,bd,hit);
+    return hit;
+  }
   float c=collar(p);
   c=min(c,capsule(p,vec3(0.034,1.048,0.350),vec3(0.034,1.040,0.410),0.018));
   if(c<hit.x) hit=vec2(c,3.0);
@@ -542,6 +596,20 @@ vec3 shade(vec3 pw,vec3 rd,float id,float px){
       g+=vec3(1.,.93,.76)*sweep*1.5;
     }
     c=g;
+  } else if (id >= FRAME) {
+    vec3 base = vec3(.025,.028,.030);
+    if (id == SHIRT) base = vec3(.87,.91,.95);
+    if (id == TIE) {
+      float stripe = fract((p.y-.63*p.x)*8.0);
+      base = mix(vec3(.024,.055,.122),vec3(.50,.34,.145),1.-smoothstep(.046,.09,abs(stripe-.5)));
+    }
+    float diffuse = max(dot(n,L1),0.);
+    float fill = max(dot(n,L2),0.);
+    float gloss = max(dot(n,normalize(v+L1)),0.);
+    float ambient = .38+.09*n.y;
+    c = base*(ambient+(.28+.88*diffuse)*mix(.40,1.,sh)+.32*fill)*mix(.49,1.,occ);
+    c += vec3(.72,.76,.83)*pow(gloss,24.)*.026*sh + vec3(.42,.48,.6)*fr*.045;
+    if (id == FRAME) c += env(r)*(.048+.23*fr)+vec3(.8)*pow(gloss,100.)*.65;
   } else {
     c=vec3(.012,.012,.016)+env(r)*(.06+.5*fr)+vec3(1.)*pow(max(dot(r,L1),0.),50.)*1.2;
   }
@@ -569,7 +637,7 @@ vec3 background(vec2 fc){
   vec2 uv=fc/uResolution;
   float ar=uResolution.x/uResolution.y;
   vec2 p=vec2(uv.x*ar,uv.y);
-  // Цвет фона — не маска сверху, а перекрашенная палитра самого кота.
+  // Цвет фона - не маска сверху, а перекрашенная палитра самого кота.
   vec3 fur=curFurSrgb();
   vec3 c1=pal(fur,.00,.95,.95,1.0), c2=pal(fur,.10,.84,.96,1.0), c3=pal(fur,.20,.54,.99,1.0);
   vec3 col=mix(c1,c2,smoothstep(0.,1.,uv.x*.7+uv.y*.5));
@@ -664,6 +732,7 @@ void main() {
 
   function fallbackImage(kind = 'alfi', variant = DEFAULT_VARIANT, focus = 'full') {
     variant = variantIndex(variant,DEFAULT_VARIANT);
+    if (kind === 'alfi' && variant === DEFAULT_VARIANT && focus === 'full') return ALFI_PORTRAIT;
     const color = (KINDS[kind] || KINDS.alfi).fur;
     const highlight = '#'+[1,3,5].map(i => Math.round(parseInt(color.slice(i,i+2),16)*0.55+255*0.45).toString(16).padStart(2,'0')).join('');
     const bodyWidth = [120,114,125,106][variant];
@@ -735,7 +804,7 @@ void main() {
         gl.uniform3fv(U.uFur,material.fur);
         gl.uniform3fv(U.uFurFrom,(materialFrom||material).fur);
         gl.uniform1f(U.uFurMix,Math.max(0,Math.min(1,colorMix)));
-        gl.uniform1f(U.uAcc,material.acc);
+        gl.uniform1f(U.uAcc,material === materials.alfi ? BUSINESS_ACCESSORY : material.acc);
         gl.uniform1f(U.uTilt,pose.tilt||0);
         gl.uniform1f(U.uShadow,shadow);
         gl.drawArrays(gl.TRIANGLES,0,3);return true;
@@ -774,15 +843,24 @@ void main() {
     s.fallback = true; s.el.classList.remove('is-nogl'); s.canvas.hidden = true;
     if (!s.fallbackImage) {
       const image = new Image(); image.alt = ''; image.setAttribute('aria-hidden','true');
-      image.src = fallbackImage(s.kind,s.variant); image.className = 'mascot-reference-fallback';
+      image.className = 'mascot-reference-fallback';
       image.style.cssText = 'position:absolute;z-index:-1;pointer-events:none;user-select:none;max-width:none;';
       s.el.prepend(image); s.fallbackImage = image;
     }
-    const width = s.size * 360 / 480;
+    if (s.fallbackImage.dataset.kind !== s.kind) {
+      s.fallbackImage.src = fallbackImage(s.kind,s.variant);
+      s.fallbackImage.dataset.kind = s.kind;
+    }
+    const portrait = s.fallbackImage.src === ALFI_PORTRAIT;
+    // Квадратный портрет кадрируется как drawCat, старые SVG в пропорции 3:4.
+    const width = portrait ? s.size / .90 : s.size * 360 / 480;
     s.fallbackImage.hidden = false;
-    s.fallbackImage.style.width = width + 'px'; s.fallbackImage.style.height = s.size + 'px';
-    s.fallbackImage.style.left = (s.ax-width*0.43) + 'px'; s.fallbackImage.style.top = (s.ay-s.size) + 'px';
-    s.canvas.dataset.renderer = 'svg'; s.canvas.dataset.ready = 'true';
+    s.fallbackImage.style.width = width + 'px';
+    s.fallbackImage.style.height = (portrait ? width : s.size) + 'px';
+    s.fallbackImage.style.left = (s.ax-width*(portrait ? .46 : .43)) + 'px';
+    s.fallbackImage.style.top = (s.ay-(portrait ? width*.92 : s.size)) + 'px';
+    s.canvas.dataset.renderer = portrait ? 'image' : 'svg';
+    s.canvas.dataset.ready = 'true';
   }
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   // Живость: дыхание, моргание, подёргивание уха, наклон головы и румянец.
@@ -976,7 +1054,7 @@ void main() {
     if (s.visible || s.forceFallback) paint(s,performance.now(),false);
     syncLoop();
   }
-  // still: сцена рисуется один раз и не участвует в общем цикле — так переход держит 60 к/с.
+  // still: сцена рисуется один раз и не участвует в общем цикле, так переход держит 60 к/с.
   function canAnimate(s) { return !s.destroyed && !s.still && s.visible && !s.fallback && !s.forceFallback && !motion.matches && !document.hidden && !(s.holdUntil > performance.now()); }
   function tick(now) {
     raf = 0;
@@ -984,7 +1062,7 @@ void main() {
     // Пока палитра переливается, рисуем чаще: 20 к/с для этого движения мало.
     let morphing = false;
     for (const s of stages) if (s.colorFrom || s.swap || s.parts.length) { morphing = true; break; }
-    // 20 к/с для живой сцены читались как рывки: держим 30, а на переливе — 60.
+    // 20 к/с для живой сцены читались как рывки: держим 30, а на переливе 60.
     if (now-lastPaint >= (morphing ? 16 : 33)) {
       lastPaint = now;
       for (const s of stages) if (canAnimate(s)) paint(s,now,true);

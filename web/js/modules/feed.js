@@ -1,13 +1,14 @@
-import { S, isRead, visible, helperFilter, inTab, ofHelper, ofArea, ofDue, FEED_STEP, byId } from './state.js';
+import { S, isRead, visible, inTab, ofArea, ofDue, FEED_STEP, byId } from './state.js';
 import { syncDateFilter, rangeLabel } from './deadlines.js';
 import { esc, cut, kindOf, safeUrl, icon, KIND, plural, ago, $, reduce, $$, fmt, toast } from './ui.js';
-import { agentOf, mount, setTeam, PEOPLE } from './people.js';
-import { markTeam, catSwap, paintWho } from './stage.js';
+import { ALFI, mount } from './people.js';
 import { fabFit, chat } from './chat.js';
 import { writeFilters, readFilters } from './url.js';
 import { API, assertCurrent } from './api.js';
-import { renderTeam, renderScheduleControl } from './team.js';
+import { renderChats } from './chats.js';
+import { renderDigests } from './digest.js';
 import { renderHero } from './summary.js';
+import { saveWarm } from './warm.js';
 
 /* ---------- Карточка ленты ----------
    Наверху событие и первоисточник. Ниже то, что читается за пару секунд: сколько это может стоить компании
@@ -74,12 +75,17 @@ function keysHTML(it) {
 }
 
 // Одинаковую цитату банка у соседних карточек показываем один раз
-const bankKey = (it) => { const b = (it && it.bank_refs || [])[0]; return b ? b.doc_title + '|' + b.page + '|' + b.text : ''; };
+function bankKey(it) {
+  const bank = it.bank_refs?.[0];
+  if (!bank || S.gone.has(it.id)) return '';
+  return JSON.stringify([bank.id || `${bank.doc_title}|${bank.page}`, bank.note || bank.text]);
+}
+
 function card(it, noBank) {
   if (S.gone.has(it.id)) {
     return `<div class="a-gone" data-id="${esc(it.id)}"><span>Новость «${esc(cut(it.headline || it.title, 90))}» скрыта. Похожие будем показывать реже.</span><button data-undo="${esc(it.id)}">Вернуть</button></div>`;
   }
-  const k = kindOf(it), src = safeUrl(it.url), mate = agentOf(it.helper);
+  const k = kindOf(it), src = safeUrl(it.url);
   const bank = noBank ? null : (it.bank_refs || [])[0], bankUrl = bank && safeUrl(bank.url);
   const step = it.action && !/^(Разобрать|Не требуется)/i.test(it.action) ? it.action : '';
   const keys = keysHTML(it);
@@ -105,16 +111,28 @@ function card(it, noBank) {
           ${step ? `<div class="f-panel__c"><p class="f-panel__k">Что сделать сейчас <span>вывод AI</span></p><p class="f-panel__t">${esc(step)}</p></div>` : ''}
           ${bankUrl ? `<a class="f-panel__c f-panel__bank" href="${esc(bankUrl)}" target="_blank" rel="noopener noreferrer" title="${esc(bank.doc_title)}">
             <p class="f-panel__k"><svg class="ic" aria-hidden="true"><use href="#i-bank"/></svg>Мнение Альфа-Банка <span>стр.&nbsp;${esc(bank.page)}</span></p>
-            <p class="f-panel__q">${esc(bank.text)}</p></a>` : ''}
+            <p class="f-panel__q">${esc(bank.note || bank.text)}</p></a>` : ''}
         </div>` : ''}
       </div>
       <footer class="a-card__acts f-acts">
-        <button class="btn ${it.has_insight || it.urgency >= 3 ? 'btn--dark' : 'btn--secondary'}" data-ins="${esc(it.id)}">${it.has_insight ? 'Открыть разбор' : 'Подготовить разбор'}</button>
-        <button class="f-ask" data-askabout="${esc(it.id)}" data-askhelper="${esc(mate.id)}" aria-label="Задать вопрос ${mate.all ? 'Альфи' : `помощнику «${esc(mate.name)}»`} об этой новости" title="${esc(mate.all ? 'Альфи: все темы' : `Помощник «${mate.name}»: ${mate.task || mate.watch}`)}"><span class="f-ask__ava" data-ava="${esc(mate.id)}"></span><span class="f-ask__t">Задать вопрос</span><span class="f-ask__s" aria-hidden="true">Спросить</span></button>
+        ${insightButton(it)}
+        <button class="f-ask" type="button" data-askabout="${esc(it.id)}" aria-label="Задать вопрос Альфи об этой новости"><span class="f-ask__ava" data-ava="alfi"></span><span class="f-ask__t">Задать вопрос</span><span class="f-ask__s" aria-hidden="true">Спросить</span></button>
       </footer>
     </article>`;
 }
-const sigOf = (it) => [S.gone.has(it.id), isRead(it), it.has_insight, it.insight_readiness || '', it.urgency, it.impact, it.icon, it.due_date, it.relevance, it.helper, it.action, it.kind].join('|');
+/* Кнопка разбора: готовый открывается красной кнопкой со стрелкой, ещё не готовый - светлой кнопкой «Подготовить разбор» */
+// Черновик разбора: лист с недописанными строками, при наведении строки дописываются (pathLength=1 для анимации в CSS)
+const DRAFT_IC = '<svg class="ic f-go__doc" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/><path class="f-go__ln" pathLength="1" d="M9 11h6"/><path class="f-go__ln" pathLength="1" d="M9 14h6"/><path class="f-go__ln" pathLength="1" d="M9 17h4"/></svg>';
+// Готовый разбор: тот же лист, но строки дописаны. При наведении они по очереди подсвечиваются, как будто разбор читают
+const DOC_IC = '<svg class="ic f-go__doc" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/><path class="f-go__rd" d="M9 11h6"/><path class="f-go__rd" d="M9 14h6"/><path class="f-go__rd" d="M9 17h4"/></svg>';
+const GO_IC = '<svg class="ic f-go__arr" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
+function insightButton(it) {
+  if (it.has_insight) return `<button class="f-go f-go--open" type="button" data-ins="${esc(it.id)}">${DOC_IC}<span>Открыть разбор</span>${GO_IC}</button>`;
+  return `<button class="f-go f-go--make" type="button" data-ins="${esc(it.id)}">${DRAFT_IC}<span>Подготовить разбор</span></button>`;
+}
+
+const sigOf = (it) => [S.gone.has(it.id), isRead(it), it.has_insight, it.insight_readiness || '', it.urgency, it.impact, it.icon, it.due_date, it.relevance, it.action, it.kind].join('|');
 
 // Лента не перерисовывается целиком: карточки переиспользуются, новые проявляются, остальные съезжают (FLIP)
 function renderFeed(quiet) {
@@ -125,6 +143,7 @@ function renderFeed(quiet) {
   more.textContent = 'Показать ещё';
   const animate = !quiet && !reduce;
   $$('.a-empty', wrap).forEach((el) => el.remove());
+  wrap.removeAttribute('aria-busy');
   const wrapTop = wrap.getBoundingClientRect().top;
   const prev = new Map();
   for (const el of wrap.querySelectorAll('[data-id]')) prev.set(el.dataset.id, el.getBoundingClientRect());
@@ -140,10 +159,12 @@ function renderFeed(quiet) {
     const a = el.animate([{ opacity: 1 }, { opacity: 0, transform: 'translateY(-4px)' }], { duration: 130, easing: 'cubic-bezier(.4,0,.7,1)', fill: 'both' });
     a.finished.then(() => el.remove(), () => el.remove());
   }
-  const entering = [], seenBank = new Set();
+  const entering = [];
+  let previousBank = '';
   list.forEach((it) => {
-    const bk = bankKey(it), noBank = !!bk && seenBank.has(bk);
-    if (bk) seenBank.add(bk);
+    const key = bankKey(it);
+    const noBank = Boolean(key) && key === previousBank;
+    previousBank = key;
     const sig = JSON.stringify(it) + sigOf(it) + (noBank ? '|nb' : '') + '|' + S.tab;
     let el = have.get(it.id);
     have.delete(it.id);
@@ -157,9 +178,9 @@ function renderFeed(quiet) {
     if (!el) entering.push(fresh);
   });
   if (!list.length) {
-    wrap.insertAdjacentHTML('beforeend', S.feed && S.dueFrom ? `<div class="a-empty">Со сроком ${esc(rangeLabel(S.dueFrom, S.dueTo))} в этой вкладке событий нет. <button type="button" class="a-empty__link" id="fDateEmptyX">Снять фильтр по сроку</button></div>` : S.feed ? `<div class="a-empty">${helperFilter() ? `У помощника «${esc(agentOf(S.cat).name)}» пока нет событий в этой вкладке.` : (S.tab === 'read' ? 'Прочитанных пока нет. Отмечайте новости кнопкой «Прочитано», и они соберутся здесь.' : 'Новых событий в этой вкладке нет.')}</div>` : '<div class="a-empty">Загружаем ленту…</div>');
+    wrap.insertAdjacentHTML('beforeend', S.feed && S.dueFrom ? `<div class="a-empty">Со сроком ${esc(rangeLabel(S.dueFrom, S.dueTo))} в этой вкладке событий нет. <button type="button" class="a-empty__link" id="fDateEmptyX">Снять фильтр по сроку</button></div>` : S.feed ? `<div class="a-empty">${S.tab === 'read' ? 'Прочитанных пока нет. Отмечайте новости кнопкой «Прочитано», и они соберутся здесь.' : 'Новых событий в этой вкладке нет.'}</div>` : '<div class="a-empty">Загружаем ленту…</div>');
   }
-  for (const el of wrap.querySelectorAll('[data-ava]')) if (!el.firstChild) mount(el, agentOf(el.dataset.ava).kind);
+  for (const el of wrap.querySelectorAll('[data-ava]')) if (!el.firstChild) mount(el, ALFI.kind);
   if (animate) {
     for (const el of wrap.querySelectorAll('[data-id]')) {
       const r0 = prev.get(el.dataset.id), r1 = el.getBoundingClientRect();
@@ -169,7 +190,7 @@ function renderFeed(quiet) {
     }
   }
   $$('.a-tab').forEach((t) => {
-    const n = S.items.filter((it) => inTab(it, t.dataset.tab) && ofHelper(it) && ofArea(it) && ofDue(it) && !S.gone.has(it.id)).length;
+    const n = S.items.filter((it) => inTab(it, t.dataset.tab) && ofArea(it) && ofDue(it) && !S.gone.has(it.id)).length;
     t.hidden = t.dataset.tab === 'read' && S.tab !== 'read' && !S.items.some(isRead);
     t.querySelector('sup').textContent = n;
     t.setAttribute('aria-label', `${t.firstChild.textContent}, ${n}`);
@@ -177,13 +198,9 @@ function renderFeed(quiet) {
     t.tabIndex = t.dataset.tab === S.tab ? 0 : -1;
   });
   const f = $('#aFilter'), tok = [];
-  if (helperFilter()) tok.push(`<button class="a-token" data-clearteam aria-label="Снять фильтр: ${esc(agentOf(S.cat).name)}"><span class="a-token__ava" data-tava></span>${esc(agentOf(S.cat).name)}<svg class="ic ic--sm"><use href="#i-close"/></svg></button>`);
   if (S.area) tok.push(`<button class="a-token" data-cleararea aria-label="Снять фильтр: ${esc(S.areaLabel || '')}">${esc(S.areaLabel || '')}<svg class="ic ic--sm"><use href="#i-close"/></svg></button>`);
   f.hidden = !tok.length; f.innerHTML = tok.join('');
-  if (helperFilter()) mount(f.querySelector('[data-tava]'), agentOf(S.cat).kind);
-  if (helperFilter()) renderScheduleControl(f, agentOf(S.cat));
   syncDateFilter();
-  markTeam();
   fabFit();
 }
 
@@ -243,9 +260,6 @@ function renderLive() {
   if (feed.ingest_running) busyText = 'Обновляем ленту';
   else if (feed.triage_running) busyText = 'Альфи уточняет оценки новых событий';
 
-  const refreshButton = $('#fRefresh');
-  refreshButton.classList.toggle('is-busy', Boolean(busyText));
-  refreshButton.title = busyText || 'Обновить ленту';
   $('#fLive').textContent = busyText;
 }
 
@@ -253,7 +267,7 @@ let requestId = 0;
 let searchTimer;
 let failures = 0;
 let statusKey = '';
-const statusSignature = status => JSON.stringify([status.triage_running, status.team_selecting ?? status.team?.selecting,
+const statusSignature = status => JSON.stringify([status.triage_running,
   status.ingest_running, status.ingest?.finished, status.ingest?.new, status.ingest?.sources]);
 
 function resetFeed() {
@@ -264,7 +278,6 @@ function resetFeed() {
   statusKey = '';
   $('#aCards').style.minHeight = '';
   $('#fMore').disabled = false;
-  $('#fRefresh').classList.remove('is-busy');
 }
 
 function reportFeedError(error) {
@@ -299,13 +312,22 @@ function schedulePoll(retryFeed = false) {
 /** @returns {Promise<import('./types.js').FeedResponse>} */
 async function fetchPage(offset, force, gen) {
   const url = '/api/feed?' + new URLSearchParams({ q: S.q, offset, limit: FEED_STEP });
+  // Первая страница, прогретая с главной: отдаём сразу, свежая придёт фоновым обновлением
+  if (S.warmFeed && offset === 0 && !S.q) {
+    const warmPage = S.warmFeed;
+    S.warmFeed = null;
+    return warmPage;
+  }
   const feedbackRevision = S.feedbackRevision;
   const key = gen + ':' + url;
   const cached = S.etags.get(key);
   const page = await API.get(url, { envelope: true,
     headers: !force && cached?.etag ? { 'If-None-Match': cached.etag } : {} });
   assertCurrent(gen);
-  if (page.data === null) return cached.data;
+  const fresh = page.data === null ? cached.data : page.data;
+  // Свежая первая страница становится прогревом: следующий заход в ленту (в т.ч. «Назад» и снова сюда) рисуется сразу
+  if (offset === 0 && !S.q && S.me && S.meta) saveWarm({ meta: S.meta, me: S.me, feed: fresh });
+  if (page.data === null) return fresh;
   if (S.etags.size >= 80) S.etags.delete(S.etags.keys().next().value);
   if (feedbackRevision === S.feedbackRevision) S.etags.set(key, page);
   return page.data;
@@ -343,15 +365,9 @@ async function loadFeed(quiet = false, { force = false, append = false } = {}) {
       S.useful.clear();
       for (const item of S.items) applyFeedback(item.id, S.feedbackPending.has(item.id) ? S.feedbackPending.get(item.id).next : item.feedback_state);
       statusKey = statusSignature(last);
-      setTeam(last.team);
-      if (!PEOPLE[S.cat]) S.cat = 'alfi';
-      const person = agentOf(S.cat);
-      if ($('#aStageWho').dataset.cat !== person.kind) {
-        catSwap(person);
-        paintWho(person);
-      }
       S.areaLabel = S.items.flatMap(item => item.areas || []).find(area => area.id === S.area)?.label || S.area;
-      renderTeam();
+      renderChats();
+      renderDigests();
       renderFeed(quiet);
       renderLive();
       renderHero();
@@ -384,7 +400,6 @@ async function rateItem(id, kind) {
   const paint = value => {
     applyFeedback(id, value);
     renderFeed(true);
-    renderTeam();
     renderHero();
   };
   paint(next);
@@ -442,8 +457,6 @@ window.addEventListener('popstate', () => {
   if (!S.me) return;
   renderFeed(true);
   renderHero();
-  paintWho(agentOf(S.cat));
-  catSwap(agentOf(S.cat));
   loadFeed(true);
 });
 

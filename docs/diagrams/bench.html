@@ -7,7 +7,7 @@
 <!--
   Слайды замеров. Данные: docs/bench/faithbench.json, results.json, fast-impact.json, digest.json, ranking.json.
   Рендер: node docs/diagrams/render.js bench.html
-  Все три слайда используют оформление changelog-карточек (.v2).
+  Для сравнения версий промпта использована сводная таблица прогона на 44 событиях (два скриншота).
 -->
 <style>
   :root {
@@ -103,6 +103,17 @@
   .digest-table tbody tr { border-top: 1px solid var(--hair); }
   .digest-table small { display: block; font-size: 12.5px; font-weight: 400; color: var(--muted); margin-top: 1px; }
   .digest-table .chosen small { color: var(--red-ink); opacity: .82; }
+  .measurements .body { grid-template-columns: 1fr 500px; }
+  .measurements .card { padding: 16px 24px; }
+  .measurements .digest-table { margin: 8px 0 4px; }
+  .measurements .digest-table :is(th, td) { padding: 6px; font-size: 14.5px; }
+  .measurements .digest-table thead th { font-size: 13px; }
+  .measurements .digest-table td { white-space: nowrap; }
+  .measurements .digest-table small { font-size: 12.5px; }
+  .measurements .sub, .measurements .foot { font-size: 14.5px; }
+  .measurements .layers { margin-top: 10px; }
+  .measurements .layer { min-height: 40px; padding: 5px 12px; }
+  .measurements .layer > span { font-size: 13.5px; }
   .bar-cell { width: 170px; }
   .mini-bar { display: grid; grid-template-columns: 1fr 56px; align-items: center; gap: 8px; }
   .mini-bar i { display: block; height: 11px; border-radius: 4px; background: var(--bg); overflow: hidden; }
@@ -212,35 +223,32 @@
 </section>
 
 <!-- 09. Сквозной замер разборов и сводок -->
-<section class="slide v2" data-name="09-bench-e2e">
+<section class="slide v2 measurements" data-name="09-bench-e2e">
   <div class="top"><span class="tag">Замеры · разборы и сводки</span><span class="num">2 / 3</span></div>
   <h1>Почему для разборов и сводок выбрали GLM 5.3 Flash</h1>
-  <p class="lead">Замерили <b>44 реальных события</b> для быстрого разбора (цель: весь разбор до 15 с и не более +2 с к появлению первых слов) и <b>8 сценариев сводок</b>. Внешний судья не входит во время ответа.</p>
+  <p class="lead">Замерили <b>44 реальных события</b> для быстрого разбора и <b>8 сценариев сводок</b>. Время: среднее / 95% ответов. Внешний судья не входит во время и цену ответа.</p>
   <span class="corner" data-cat="money"></span>
-
   <div class="body">
     <div class="col">
       <div class="card">
         <h2>Быстрый разбор: 44 события</h2>
-        <p class="sub">«Новый промпт» запрещает считать убыток от всей выручки без базы сделки. В таблице: среднее / 95% запросов.</p>
+        <p class="sub">«Готов» значит, что итоговый ответ прошёл автоматическую проверку.</p>
         <table class="digest-table" aria-label="Скорость и качество быстрого разбора на 44 кейсах">
           <thead><tr><th scope="col">Модель и промпт</th><th scope="col">Первые слова</th><th scope="col">Весь разбор</th><th scope="col">Готовы</th><th scope="col">Судья</th><th scope="col">Цена</th></tr></thead>
           <tbody>
-            <tr><th scope="row">DeepSeek · старый промпт<small>быстрый режим</small></th><td>1,0 / 1,4 с</td><td>3,6 / 4,9 с</td><td>39 / 44</td><td>0,58</td><td>0,07 ₽</td></tr>
-            <tr><th scope="row">DeepSeek · новый промпт<small>быстрый режим</small></th><td>1,1 / 1,9 с</td><td>3,7 / 5,0 с</td><td>39 / 44</td><td>0,65</td><td>0,08 ₽</td></tr>
-            <tr><th scope="row">GLM · новый промпт<small>быстрый режим</small></th><td>2,8 / 3,6 с</td><td>5,8 / 9,0 с</td><td>42 / 44</td><td>0,67</td><td>0,07 ₽</td></tr>
-            <tr class="chosen"><th scope="row">GLM · новый промпт<small>лёгкие рассуждения · выбран</small></th><td>2,1 / 2,9 с</td><td>5,4 / 8,2 с</td><td>42 / 44</td><td>0,68</td><td>0,04 ₽</td></tr>
+            <tr class="chosen"><th scope="row">GLM · новый промпт<small>лёгкие рассуждения · выбран</small></th><td>3,6 / 5,1 с</td><td>5,7 / 7,0 с</td><td>44 / 44</td><td>0,71</td><td>0,07 ₽</td></tr>
+            <tr><th scope="row">DeepSeek · новый промпт<small>быстрый режим</small></th><td>1,1 / 1,3 с</td><td>3,7 / 5,0 с</td><td>43 / 44</td><td>0,68</td><td>0,09 ₽</td></tr>
+            <tr><th scope="row">DeepSeek · старый промпт<small>быстрый режим · была базой</small></th><td>1,0 / 1,4 с</td><td>3,6 / 4,9 с</td><td>39 / 44</td><td>0,58</td><td>0,07 ₽</td></tr>
           </tbody>
         </table>
-        <p class="sub">Kimi K2.6 (9,7 с, 34/44 готовы, 0,55 ₽) и Qwen 3.6 (5,8 с, 14/44 готовы) уступили по стабильности и в финал не прошли.</p>
+        <p class="sub">Kimi (9,7 с, 34/44) и Qwen (5,8 с, 14/44) уступили по стабильности.</p>
       </div>
-
       <div class="card grow">
         <div class="head">
           <h2>Сводки за день и неделю</h2>
           <div class="legend"><span>8 сценариев · 40 новостей</span></div>
         </div>
-        <p class="sub">У всех моделей 40 из 40 опорных фактов и 16 из 16 сроков на месте; сравниваем скорость и надёжность без срыва в шаблон.</p>
+        <p class="sub">У всех моделей 40 из 40 опорных фактов и 16 из 16 сроков на месте.</p>
         <table class="digest-table" aria-label="Качество, скорость и стоимость сводок">
           <thead><tr><th scope="col">Модель (быстро)</th><th scope="col">Время (ср. / 95%)</th><th scope="col">Срыв в шаблон</th><th scope="col">Оценка судьи</th><th scope="col">Цена</th></tr></thead>
           <tbody>
@@ -249,27 +257,26 @@
             <tr><th scope="row">Kimi K2.6</th><td>45,3 / 61,6 с</td><td>0 из 8</td><td>3,9 / 4</td><td>1,56 ₽</td></tr>
           </tbody>
         </table>
-        <p class="foot">У DeepSeek 1 сетевой сбой дал долгий хвост (101 с) и срыв в шаблон. У GLM все 8 сводок собрались ровно и быстро.</p>
+        <p class="foot">У DeepSeek сетевой сбой дал хвост в 101 с и один срыв в шаблон.<br><b>Ограничение:</b> при ручной проверке в 1 из 8 сводок GLM перенёс рыночные 5% на договор клиента без оговорки в источнике - поэтому в интерфейсе остаются ссылки на источники.</p>
       </div>
     </div>
-
     <div class="col">
       <div class="card">
-        <h2>Что выиграл пользователь с GLM</h2>
+        <h2>Почему GLM 5.3 Flash</h2>
         <div class="layers">
-          <div class="layer top"><b>42 из 44 готовы</b><span>Было 39 из 44 на DeepSeek. Все 44 разбора прошли проверку чисел, в 43 из 44 верно решено, есть ли позиция банка.</span></div>
-          <div class="layer mod"><b>5,4 с на разбор</b><span>Все 44 разбора пришли быстрее 15 с. Первые слова через 2,1 с (+1,1 с к DeepSeek, внутри лимита +2 с).</span></div>
-          <div class="layer"><b>Вдвое дешевле</b><span>0,04 ₽ за быстрый разбор вместо 0,07 ₽ и 0,19 ₽ за полную сводку без срывов в шаблон.</span></div>
+          <div class="layer top"><b>44 из 44 готовы</b><span>Лучший результат проверок и оценка судьи 0,71. У DeepSeek с тем же промптом - 43 из 44 и 0,68.</span></div>
+          <div class="layer mod"><b>Разрыв сократился</b><span>Старый промпт давал DeepSeek лишь 39 из 44 и 0,58 у судьи. С v3 разница в качестве - один разбор и 0,03 балла.</span></div>
+          <div class="layer"><b>Старт втрое медленнее</b><span>Первые слова через 3,6 с против 1,1 с у DeepSeek с тем же промптом, разбор 5,7 с против 3,7 с. Цель +2 с к старой базе не выполнена.</span></div>
         </div>
       </div>
-
       <div class="card grow">
-        <h2>Что всё равно проверяем честно</h2>
+        <h2>Новый промпт: v3</h2>
         <div class="layers">
-          <div class="layer top"><b>Оценка в деньгах</b><span>Новый промпт убрал грубые ошибки, но судья дал расчёту денег 0,38 из 1. В интерфейсе сумма всегда помечена как ориентир ИИ.</span></div>
-          <div class="layer mod"><b>Ручная проверка сводок</b><span>Выдуманные тарифы исчезли, но в 1 из 8 сводок рыночные 5% попали в договор без оговорки - поэтому оставляем ссылки на источники.</span></div>
-          <div class="layer"><b>Спорные кейсы</b><span>Оставшиеся 2 из 44 разборов система не выдаёт за готовые и показывает сверху баннер «требует проверки».</span></div>
+          <div class="layer top"><b>Деньги от суммы сделки</b><span>Считает от конкретной сделки, а не от всей выручки. Задержка платежа - не убыток.</span></div>
+          <div class="layer mod"><b>Честное «сумма неизвестна»</b><span>Если базы нет, называет недостающие данные. 1% выручки - масштаб, не прогноз потерь.</span></div>
+          <div class="layer"><b>Короткий бриф, один шаг</b><span>60-95 слов, одно действие. Дата - только из главной новости или уточнения клиента.</span></div>
         </div>
+        <p class="foot">В эксперименте версия называлась <b>v4_lean</b>, в код вошла как <b>v3</b> с уточнением правил про деньги. Обе строки выше - замер на финальном v3.</p>
       </div>
     </div>
   </div>

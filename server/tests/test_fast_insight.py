@@ -24,6 +24,10 @@ def _fast_llm(monkeypatch, synth_result: dict, calls: list):
 
 
 def test_fast_insight_is_one_compact_llm_call_with_impact_and_deadline(article, monkeypatch):
+    # A hard-coded model here invalidates A/B and env overrides.
+    candidate = 'qwen/qwen3.6-35b-a3b'
+    monkeypatch.setitem(config.MODELS, 'fast', candidate)
+    monkeypatch.setattr(config, 'FAST_REASONING_EFFORT', 'off')
     nid = article("snt-tariff", title="Новые правила тарифов на электроэнергию для СНТ с 1 января")
     db.ex("UPDATE news SET text=? WHERE id=?", ("Правительство с 01.01.2027 вводит новые тарифы на электроэнергию для СНТ.", nid))
     calls: list = []
@@ -48,6 +52,8 @@ def test_fast_insight_is_one_compact_llm_call_with_impact_and_deadline(article, 
     agent.run_insight(run, force=True)
 
     assert [c["purpose"] for c in calls] == ["synth"]
+    assert calls[0]['role'] == 'fast' and (calls[0].get('model') or config.MODELS[calls[0]['role']]) == candidate
+    assert calls[0]['reasoning'] is False
     assert calls[0]["max_tokens"] <= 1800
     saved = agent.cached("AAA", "cfo", nid)
     assert saved["readiness"] == "ready"
@@ -75,6 +81,7 @@ def test_fast_repair_is_sequential_and_only_patches_failed_fields(article, monke
     def repair(messages, **kw):
         assert [call['purpose'] for call in calls] == ['synth']
         assert kw['purpose'] == 'fast_repair' and kw['max_tokens'] == 700 and kw['single_attempt']
+        assert kw['role'] == 'fast' and not kw['reasoning']
         assert agent.trace(kw['run_id'])['steps'][-1]['type'] == 'draft'
         calls.append(kw)
         return {'patch': {'actions': [{'title': 'Сверить договор', 'sources': ['news:rates']}], 'headline': 'Не менять'}}, {}

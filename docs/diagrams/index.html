@@ -92,7 +92,7 @@
     <div class="n db" id="cmp" data-x="560" data-y="510" data-w="230"><b>db: Компании</b><span>профили, связи, user:*</span></div>
     <div class="n" id="feed" data-x="910" data-y="150" data-w="200"><b>ranking + feedback</b><span>лента и веса</span></div>
     <div class="n ai" id="digest" data-x="910" data-y="270" data-w="200"><b>Сводки</b><span>день и неделя</span></div>
-    <div class="n ai" id="agent" data-x="910" data-y="390" data-w="200"><b>Агент разбора</b><span>10–11 правил + критик</span></div>
+    <div class="n ai" id="agent" data-x="910" data-y="390" data-w="200"><b>Разбор события</b><span>потоковый ответ и проверка правил</span></div>
     <div class="n ai" id="chat" data-x="910" data-y="510" data-w="200"><b>Чат по событию</b><span>refs + уточнения</span></div>
     <div class="n dark c" id="ui" data-x="1236" data-y="200" data-w="220"><b>Браузер</b><span>главная, лента, разбор</span></div>
     <div class="n ext c" id="llm" data-x="1236" data-y="460" data-w="220"><b>LLM-шлюз</b><span>модели из кейса</span></div>
@@ -114,7 +114,7 @@
   <span class="corner" data-cat="money"></span>
   <div class="g">
     <div class="n dark c" id="q" data-x="0" data-y="300" data-w="170"><b>Событие или вопрос</b></div>
-    <div class="n ai c" id="ag" data-x="230" data-y="300" data-w="170"><b>Агент</b><span>план до 6 шагов</span></div>
+    <div class="n c" id="ag" data-x="230" data-y="300" data-w="170"><b>Сбор контекста</b><span>по теме и профилю</span></div>
     <div class="n c" id="rb" data-x="460" data-y="300" data-w="150"><b>Доступ по роли</b><span>RBAC</span></div>
     <div class="n" id="t1" data-x="680" data-y="35" data-w="270"><code>get_company_profile</code><span>+ уточнения клиента</span></div>
     <div class="n" id="t2" data-x="680" data-y="150" data-w="270"><code>get_counterparties</code><code>get_group_structure</code></div>
@@ -207,30 +207,27 @@
 <!-- 5. Разбор -->
 <section class="slide" data-name="05-insight-agent">
   <div class="s-top"><span class="s-tag">Разбор события</span><span class="s-num">5 / 7</span></div>
-  <h1>Как агент пишет и проверяет разбор</h1>
-  <p class="lead">10–11 правил верификации, 6-осевой кросс-критик и честный гейт готовности: если после доработки остались противоречия или неподтверждённые цифры, разбор помечается <b>«Требует проверки»</b>.</p>
+  <h1>Что читатель видит до конца разбора</h1>
+  <p class="lead">По умолчанию модель пишет разбор потоком: читатель видит первые поля, пока ответ ещё формируется. Статус <b>«Готов»</b> появится только после проверки.</p>
   <span class="corner" data-cat="tax"></span>
   <div class="g">
     <div class="n dark c" id="o" data-x="0" data-y="60" data-w="160"><b>Открыть разбор</b></div>
     <div class="n c" id="cx" data-x="210" data-y="60" data-w="170"><b>Контекст</b><span>профиль, user:*, хэш</span></div>
-    <div class="n ai c" id="pl" data-x="430" data-y="60" data-w="170"><b>План</b><span>цель, гипотезы</span></div>
-    <div class="n c" id="tl" data-x="650" data-y="60" data-w="180"><b>Инструменты</b><span>до 6, параллельно</span></div>
-    <div class="n dia" id="ch" data-x="890" data-y="60" data-w="150" style="--d:112px"><b>Данных<br>хватает?</b></div>
-    <div class="n c" id="more" data-x="875" data-y="230" data-w="180"><b>Добрать</b><span>банк или fetch_page</span></div>
-    <div class="n ai c" id="sy" data-x="1110" data-y="60" data-w="190"><b>Синтез</b><span>условия, банк, user:*</span></div>
-    <div class="n c" id="ru" data-x="1110" data-y="380" data-w="190"><b>10–11 правил</b><span>цифры, банк, conditions</span></div>
-    <div class="n ai c" id="cr" data-x="860" data-y="380" data-w="190"><b>Критик (6 осей)</b><span>+ противоречия</span></div>
-    <div class="n dia" id="ok" data-x="610" data-y="380" data-w="150" style="--d:112px"><b>Есть<br>замечания?</b></div>
-    <div class="n ai c" id="rp" data-x="590" data-y="560" data-w="190"><b>Доработка</b><span>+ повторный критик</span></div>
-    <div class="n c" id="dn" data-x="300" data-y="380" data-w="190"><b>Гейт готовности</b><span>ready vs needs_review</span></div>
+    <div class="n c" id="tl" data-x="440" data-y="60" data-w="210"><b>Локальный поиск</b><span>банк, новости и связи параллельно</span></div>
+    <div class="n c" id="ch" data-x="715" data-y="60" data-w="210"><b>Подбор источников</b><span>если нет аналитики банка, расширяем запрос</span></div>
+    <div class="n ai c" id="sy" data-x="1030" data-y="60" data-w="210"><b>Потоковый синтез</b><span>модель заполняет поля разбора</span></div>
+    <div class="n dark c" id="partial" data-x="1280" data-y="230" data-w="176"><b>Черновик</b><span>первые поля по SSE</span></div>
+    <div class="n c" id="ru" data-x="1030" data-y="380" data-w="210"><b>Проверка правил</b><span>цифры, сноски, уточнения</span></div>
+    <div class="n dia" id="ok" data-x="710" data-y="380" data-w="150" style="--d:112px"><b>Нужна<br>правка?</b></div>
+    <div class="n ai c" id="rp" data-x="690" data-y="560" data-w="190"><b>Доработка</b><span>только проблемные поля</span></div>
+    <div class="n c" id="dn" data-x="340" data-y="380" data-w="210"><b>Статус разбора</b><span>готов или требует проверки</span></div>
     <div class="n dark c" id="ui" data-x="0" data-y="380" data-w="190"><b>Окно разбора</b><span>дисклеймер + все URL</span></div>
     <script type="application/json" class="edges">[
-      ["o","cx"], ["cx","pl"], ["pl","tl"], ["tl","ch"], ["ch","sy","да"],
-      ["ch","more","нет","b>t"], ["more","sy","","r>b-40"],
-      ["sy","ru","","b>t"], ["ru","cr","","l>r"], ["cr","ok","","l>r"], ["ok","dn","нет","l>r"], ["ok","rp","да","b>t"],
-      ["rp","ru","повторная проверка","r>b","red"], ["dn","ui","","l>r"]
+      ["o","cx"], ["cx","tl"], ["tl","ch"], ["ch","sy"], ["sy","partial","поля","r>t"],
+      ["sy","ru","весь ответ","b>t"], ["ru","ok","","l>r"], ["ok","dn","нет","l>r"], ["ok","rp","да","b>t"],
+      ["rp","dn","перепроверка правил","l>b","red"], ["dn","ui","","l>r"]
     ]</script>
-    <div class="note" style="left:0;top:175px;width:530px">По умолчанию работает <b>быстрый режим</b>: один потоковый синтез, правила и точечная доработка. Схема показывает полный путь <b>INSIGHT_MODE=deep</b>. Все доп. источники (кластер, банк, <b>user:*</b>) сохраняются с URL. При <b>needs_review</b> уверенность ограничивается 55%, а сверху выводится баннер с причинами. Кэш валидируется по <b>content_hash</b> и хэшу уточнений.</div>
+    <div class="note" style="left:0;top:175px;width:590px"><b>Быстрый режим:</b> код подбирает источники без вызова планировщика. Если после проверки остаются критические ошибки, интерфейс показывает причины и ограничивает уверенность значением 55%.<br><br>Отдельный режим <b>deep</b> добавляет планировщик и кросс-критика. В быстром потоке их нет.</div>
   </div>
   <div class="legend"><span><i class="ai"></i>вызов модели</span><span><i class="dark"></i>интерфейс</span><span style="color:var(--red)">— петля доработки и перепроверки</span></div>
 </section>
@@ -242,16 +239,16 @@
   <p class="lead">История чата привязана к конкретному событию или сводке (<b>news_id / digest_id</b>), сноски сохраняются в БД, а факты пользователя о компании автоматически пишутся в <b>user:*</b>.</p>
   <span class="corner" data-cat="people"></span>
   <div class="g">
-    <div class="n dark c" id="q" data-x="0" data-y="150" data-w="150"><b>Вопрос</b><span>по событию</span></div>
+    <div class="n dark c" id="q" data-x="0" data-y="150" data-w="150"><b>Вопрос</b><span>о событии или сводке</span></div>
     <div class="n c" id="m" data-x="200" data-y="150" data-w="170"><b>Маскировка</b><span>ИНН, телефон, счёт</span></div>
     <div class="n dia" id="inj" data-x="420" data-y="150" data-w="150" style="--d:112px"><b>Попытка<br>инъекции?</b></div>
     <div class="n soft c" id="st" data-x="400" data-y="330" data-w="190"><b>Не отправляем</b><span>пишем в журнал</span></div>
-    <div class="n c" id="cx" data-x="640" data-y="150" data-w="190"><b>Контекст</b><span>news_id, user:*, разбор</span></div>
-    <div class="n ai c" id="ll" data-x="890" data-y="150" data-w="170"><b>Модель</b><span>до 4 кругов</span></div>
+    <div class="n c" id="cx" data-x="640" data-y="150" data-w="190"><b>Контекст</b><span>событие или сводка, уточнения</span></div>
+    <div class="n ai c" id="ll" data-x="890" data-y="150" data-w="170"><b>DeepSeek off</b><span>до 4 кругов</span></div>
     <div class="n c" id="tl" data-x="880" data-y="390" data-w="190"><b>Инструменты</b><span>те же, что у агента</span></div>
     <div class="n c" id="vr" data-x="1110" data-y="150" data-w="160"><b>Сноски</b><span>refs в БД</span></div>
     <div class="n dark c" id="a" data-x="1320" data-y="150" data-w="136"><b>Ответ</b><span>банк и ИИ отдельно</span></div>
-    <div class="n db c" id="h" data-x="1320" data-y="390" data-w="136"><b>История</b><span>по событию</span></div>
+    <div class="n db c" id="h" data-x="1320" data-y="390" data-w="136"><b>История</b><span>по контексту</span></div>
     <script type="application/json" class="edges">[
       ["q","m"], ["m","inj"], ["inj","st","да","b>t"], ["inj","cx","нет"], ["cx","ll"],
       ["ll","tl","вызов","b-30>t-30"], ["tl","ll","данные","t+30>b+30"],
@@ -266,32 +263,32 @@
 <section class="slide" data-name="07-llm-calls">
   <div class="s-top"><span class="s-tag">Вызовы ИИ</span><span class="s-num">7 / 7</span></div>
   <h1>Через что проходит каждый вызов модели</h1>
-  <p class="lead">Шесть мест в сервисе обращаются к ИИ, и все проходят одну трубу: защита, бюджет, модель под задачу, запасная модель при сбое, журнал стоимости.</p>
+  <p class="lead">Шлюз выбирает модель по задаче. В быстром разборе <b>GLM</b> пишет ответ и при необходимости правит его. Отдельный критик нужен только в глубоком режиме.</p>
   <span class="corner" data-cat="law"></span>
   <div class="g">
-    <div class="n" id="a1" data-x="0" data-y="20" data-w="190"><b>Разметка новостей</b></div>
+    <div class="n" id="a1" data-x="0" data-y="20" data-w="190"><b>Разметка и сканы</b></div>
     <div class="n" id="a2" data-x="0" data-y="125" data-w="190"><b>Подписи в ленте</b></div>
     <div class="n" id="a3" data-x="0" data-y="230" data-w="190"><b>Сводки</b></div>
-    <div class="n" id="a4" data-x="0" data-y="335" data-w="190"><b>План и синтез</b></div>
-    <div class="n" id="a5" data-x="0" data-y="440" data-w="190"><b>Критик</b></div>
+    <div class="n" id="a4" data-x="0" data-y="335" data-w="190"><b>Разбор и доработка</b></div>
+    <div class="n" id="a5" data-x="0" data-y="440" data-w="190"><b>Критик для deep</b></div>
     <div class="n" id="a6" data-x="0" data-y="545" data-w="190"><b>Чат</b></div>
     <div class="n c" id="gd" data-x="290" data-y="282" data-w="190"><b>Защита</b><span>маскировка ПД, рамка «данные»</span></div>
     <div class="n dia" id="bd" data-x="540" data-y="282" data-w="150" style="--d:112px"><b>В бюджете<br>дня?</b></div>
     <div class="n soft c" id="ps" data-x="520" data-y="80" data-w="190"><b>Пауза</b><span>&gt;400 ₽ без разборов<br>&gt;450 ₽ стоп</span></div>
     <div class="n c" id="rt" data-x="760" data-y="282" data-w="170"><b>Модель под задачу</b></div>
-    <div class="n ext" id="m1" data-x="1000" data-y="90" data-w="240"><b>Агент и чат</b><code>deepseek-v4.1-flash</code><span>off / selective low</span></div>
-    <div class="n ext" id="m2" data-x="1000" data-y="222" data-w="240"><b>Разметка (0,018 ₽)</b><code>gemma-4-26b</code><span>3,4 с · 32k/600 ₽</span></div>
-    <div class="n ext" id="m3" data-x="1000" data-y="354" data-w="240"><b>Критик (0% галлюц.)</b><code>glm-5.3-flash</code><span>off · 0,044 ₽</span></div>
-    <div class="n ext" id="m4" data-x="1000" data-y="530" data-w="240"><b>Запасная (строго off)</b><code>qwen3.6-35b</code><span>44,9 с · 100% цифр</span></div>
+    <div class="n ext" id="m1" data-x="1000" data-y="90" data-w="240"><b>Потоковый разбор</b><code>glm-5.3-flash</code><span>разбор: лёгкие рассужд. · правка и сводки: быстро</span></div>
+    <div class="n ext" id="m2" data-x="1000" data-y="222" data-w="240"><b>Чат, триаж, deep-агент</b><code>deepseek-v4.1-flash</code><span>без рассуждений</span></div>
+    <div class="n ext" id="m3" data-x="1000" data-y="354" data-w="240"><b>Разметка и сканы</b><span>текст: Gemma 4<br>изображения: Qwen3-VL</span></div>
+    <div class="n ext" id="m4" data-x="1000" data-y="530" data-w="240"><b>Критик и общий резерв</b><code>qwen3.6-35b</code><span>быстрый режим · резерв критика: GLM</span></div>
     <div class="n db c" id="lg" data-x="1310" data-y="282" data-w="146"><b>Журнал</b><span>токены и ₽</span></div>
     <script type="application/json" class="edges">[
       ["a1","gd"], ["a2","gd"], ["a3","gd"], ["a4","gd"], ["a5","gd"], ["a6","gd"],
       ["gd","bd"], ["bd","ps","нет","t>b"], ["bd","rt","да"],
       ["rt","m1","","r>l"], ["rt","m2","","r>l"], ["rt","m3","","r>l"],
-      ["m1","m4","сбой","l-0>l","hide"], ["m3","m4","при сбое","b>t","red"],
+      ["rt","m4","критик / резерв","b>l","red"],
       ["m1","lg"], ["m2","lg"], ["m3","lg"], ["m4","lg"]
     ]</script>
-    <div class="note" style="left:290px;top:418px;width:475px">Выбор подтверждён <b>Alfi-FaithBench v2.0</b> (378 прогонов, off/low/med/high) и <b>E2E</b> (65 прогонов):<br><b>deepseek-v4.1-flash (off)</b> + критик <b>glm-5.3-flash (off)</b>: <b>51,6 с</b>, <b>0,86 ₽</b> (~<b>698</b> разборов в 600 ₽/день), критик <b>0,927</b>.<br><br>Опция <b>selective + low</b> даёт <b>100% цифр</b> (98,5 с / 1,20 ₽), <b>high</b> даёт критика <b>0,930</b> и 12,8 ссылок (115,6 с / 1,39 ₽). <b>kimi-k2.6</b> исключена (4,92 ₽, 116 с).</div>
+    <div class="note" style="left:290px;top:418px;width:475px"><b>Быстрый разбор:</b> первый текст в среднем через 2,13 с, финал через 5,44 с на 44 кейсах. Внешний судья оценивал ответы только в бенчмарке.<br><br><b>Глубокий разбор:</b> DeepSeek пишет, Qwen проверяет. В слепом тесте Qwen принял 6 верных и отклонил 6 искажённых ответов.</div>
   </div>
   <div class="legend"><span><i class="db"></i>хранилище</span><span><i class="ext"></i>внешняя модель</span><span style="color:var(--red)">— запасной путь</span></div>
 </section>

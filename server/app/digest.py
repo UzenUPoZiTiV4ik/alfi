@@ -370,7 +370,9 @@ ITEM_PROMPT = """Ты Альфи, AI-аналитик в интернет-бан
 Правила:
 - не выдумывай факты, которых нет в событии или профиле компании;
 - why обязателен: через что именно событие бьёт по компании или помогает ей (кредиты, выручка, закупки, контрагенты, экспорт, налоги), с опорой на конкретные данные профиля;
-- влияние оценивай от данных компании из профиля: в рублях или процентах выручки, если есть основание, иначе словами («умеренное», «небольшое»); basis обязателен и одним предложением объясняет, как получилась оценка (от какой выручки, долга или оборота и какой доли);
+- estimate: вычисляй числовой эффект только из подтверждённых исходных величин с подходящей базой, единицами и периодом. Не придумывай рублёвые тарифы, ставки, объёмы, цены, доли и «типовые» диапазоны даже как пример;
+- процент изменения цены применяется к затронутым расходам, а не автоматически ко всей выручке. Вместимость склада не означает, что компания столько хранит; условия новых договоров не означают изменения действующего договора;
+- basis обязателен: покажи исходные величины расчёта. Если базы нет, назови неизвестный параметр и что проверить. Дай качественную оценку или формулу словами (изменение тарифа × фактический объём) без подстановки вымышленных чисел;
 - не переноси общий рост рынка на компанию без условий;
 - срок: дата вступления в силу, дедлайн или окно решения, только если он есть в событии, иначе пустые строки;
 - шаги: 0-2 конкретных действия для компании; если шаг решается сервисом банка (проверка контрагента, факторинг, валютный форвард, кредит, банковская гарантия, лизинг, депозит), назови его обычными словами.
@@ -550,8 +552,9 @@ def _ask_items(uid: str, role: str, batch: list[dict]) -> dict[str, dict]:
     try:
         out, _ = llm.chat_json(
             [{"role": "system", "content": system}, {"role": "user", "content": user}],
-            role="agent",
+            role="digest",
             purpose="digest",
+            reasoning=False,
             max_tokens=2600,
             temperature=0.2,
             timeout=90,
@@ -561,12 +564,15 @@ def _ask_items(uid: str, role: str, batch: list[dict]) -> dict[str, dict]:
         return {}
     by_id = {it["id"]: it for it in batch}
     result = {}
-    for raw in (out or {}).get("items") or [] if isinstance(out, dict) else []:
+    rows = out.get("items") if isinstance(out, dict) else None
+    for raw in rows if isinstance(rows, list) else []:
         if not isinstance(raw, dict):
             continue
         ids = _news_ids([raw.get("news")], set(by_id))
         if ids and ids[0] not in result:
-            result[ids[0]] = _analysis_from_model(raw, by_id[ids[0]], uid)
+            analysis = _analysis_from_model(raw, by_id[ids[0]], uid)
+            if any(analysis[key] for key in ("what", "why", "impact", "deadline", "actions")):
+                result[ids[0]] = analysis
     return result
 
 
@@ -651,7 +657,7 @@ OVERVIEW_PROMPT = """Ты Альфи, AI-аналитик в интернет-б
 Правила:
 - пиши по-русски, коротко, деловым языком, без markdown и без длинного тире;
 - на события ссылайся только их id из списка и только в полях news и order;
-- не выдумывай цифры и факты, которых нет в разборах или профиле;
+- не выдумывай цифры и факты, которых нет в разборах или профиле; basis задаёт границы оценки. Не превращай условный расчёт в состоявшийся факт. Сохраняй условия применимости; если база неизвестна, укажи, что проверить, вместо суммы потерь или экономии;
 - шаги общие для всей картины, а не повтор шагов каждого события; если шаг решается сервисом банка (проверка контрагента, факторинг, валютный форвард, кредит, банковская гарантия, лизинг, депозит), назови его обычными словами.
 Профиль компании:
 {profile}
@@ -677,6 +683,9 @@ def _overview_context(item: dict, analysis: dict) -> str:
         lines.append(f"Чем важно: {analysis['why']}")
     if analysis.get("impact"):
         lines.append(f"Влияние: {analysis['impact']['estimate']}")
+        basis = analysis['impact'].get('basis')
+        if basis:
+            lines.append(f"Основание оценки: {basis[:300]}")
     if analysis.get("deadline"):
         lines.append(f"Срок: {analysis['deadline'].get('date') or ''} {analysis['deadline'].get('text') or ''}".strip())
     return "\n".join(lines)
@@ -700,8 +709,9 @@ def _ask_overview(uid: str, role: str, period: str, items: list[dict], analyses:
     try:
         out, _ = llm.chat_json(
             [{"role": "system", "content": system}, {"role": "user", "content": user}],
-            role="agent",
+            role="digest",
             purpose="digest",
+            reasoning=False,
             max_tokens=1800,
             temperature=0.25,
             timeout=90,
@@ -709,7 +719,9 @@ def _ask_overview(uid: str, role: str, period: str, items: list[dict], analyses:
     except (llm.BudgetExceeded, llm.LLMError, ValueError) as error:
         LOG.warning("Общая картина сводки по шаблону: %s", error)
         return None
-    return out if isinstance(out, dict) else None
+    if not isinstance(out, dict) or not isinstance(out.get("summary"), str) or not out["summary"].strip():
+        return None
+    return out
 
 
 def _template_overview(items: list[dict], analyses: dict) -> dict:
@@ -747,7 +759,8 @@ def _template_overview(items: list[dict], analyses: dict) -> dict:
 def _normalize_overview(raw: dict, items: list[dict], uid: str) -> dict:
     allowed = {it["id"] for it in items}
     themes = []
-    for theme in (raw.get("themes") or [])[:4]:
+    raw_themes = raw.get("themes")
+    for theme in raw_themes[:4] if isinstance(raw_themes, list) else []:
         if not isinstance(theme, dict):
             continue
         title = _clean_text(theme.get("title"), uid, 120)

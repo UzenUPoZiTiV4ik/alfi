@@ -5,8 +5,8 @@
 <title>Альфи · замеры v3</title>
 <meta name="viewport" content="width=1600">
 <!--
-  Слайды замеров. Данные: docs/bench/faithbench.json, results.json, ranking.json.
-  Рендер: node docs/diagrams/render.js "$PWD/docs/diagrams/bench.html" docs/diagrams
+  Слайды замеров. Данные: docs/bench/faithbench.json, results.json, fast-impact.json, digest.json, ranking.json.
+  Рендер: node docs/diagrams/render.js bench.html
   Все три слайда используют оформление changelog-карточек (.v2).
 -->
 <style>
@@ -78,37 +78,7 @@
   .v2 .who b { display: block; font: 700 14.5px/1.2 ui-monospace, "SF Mono", Menlo, monospace; }
   .v2 .who small { display: block; margin-top: 2px; font-size: 13px; color: var(--muted); }
 
-  /* Тепловая сетка: модели × режимы */
-  .v2 .heat { margin-top: 14px; display: grid; grid-template-columns: 190px repeat(4, 1fr); gap: 4px; align-items: center; }
-  .v2 .heat .hd { padding-bottom: 4px; font-size: 14px; font-weight: 700; color: var(--muted); text-align: center; }
-  .v2 .heat .hd small { display: block; font-size: 12.5px; font-weight: 500; }
-  .v2 .heat .hd:first-child { text-align: left; }
-  .v2 .heat .cell { height: 40px; border-radius: 8px; display: grid; place-items: center; font-size: 17px; font-weight: 800; font-variant-numeric: tabular-nums; }
-  .v2 .heat .cell.zero { background: var(--bg); color: var(--ink); box-shadow: inset 0 0 0 2px var(--red); }
-  .v2 .heat .cell.none { background: none; color: var(--muted); font-size: 13.5px; font-weight: 600; }
-  .v2 .scale-key { margin-top: 10px; display: flex; align-items: center; gap: 10px; font-size: 13.5px; color: var(--muted); }
-  .v2 .scale-key i { width: 220px; height: 12px; border-radius: 6px; background: linear-gradient(90deg, var(--bg), var(--red)); }
-  .v2 .takeaway { margin-top: auto; padding-top: 12px; border-top: 1px solid var(--hair); font-size: 15.5px; line-height: 1.45; }
-  .v2 .takeaway b { font-weight: 750; }
 
-  /* Горизонтальные столбики с подписью */
-  .v2 .hbars { margin-top: 10px; display: flex; flex-direction: column; gap: 6px; }
-  .v2 .hbar { display: grid; grid-template-columns: 340px 1fr 52px; gap: 12px; align-items: center; }
-  .v2 .hbar > span { font-size: 15px; line-height: 1.25; }
-  .v2 .hbar i { display: block; height: 16px; border-radius: 5px; background: var(--bg); overflow: hidden; }
-  .v2 .hbar i u { display: block; height: 100%; min-width: 4px; border-radius: 5px; background: var(--was); }
-  .v2 .hbar.hot i u { background: var(--red); }
-  .v2 .hbar em { font-style: normal; text-align: right; font-size: 16px; font-weight: 800; font-variant-numeric: tabular-nums; }
-
-  /* Строки «модель: столбик + цифры» */
-  .v2 .brows { margin-top: 12px; display: flex; flex-direction: column; gap: 10px; }
-  .v2 .brow { display: grid; grid-template-columns: 170px 1fr 74px; gap: 4px 12px; align-items: center; }
-  .v2 .brow i { display: block; height: 16px; border-radius: 5px; background: var(--bg); overflow: hidden; }
-  .v2 .brow i u { display: block; height: 100%; min-width: 4px; border-radius: 5px; background: var(--was); }
-  .v2 .brow.hot i u { background: var(--red); }
-  .v2 .brow em { font-style: normal; text-align: right; font-size: 16px; font-weight: 800; font-variant-numeric: tabular-nums; }
-  .v2 .brow.hot em { color: var(--red-ink); }
-  .v2 .brow .meta { grid-column: 2 / -1; margin-top: -2px; font-size: 13.5px; color: var(--muted); }
 
   /* Роли моделей */
   .v2 .layers { margin-top: 12px; display: flex; flex-direction: column; gap: 3px; }
@@ -123,28 +93,27 @@
   .v2 .layer > span code { font-size: 13.5px; }
   .v2 .layer > span small { display: block; font-size: 13px; color: #6D7076; }
 
-  /* Таблица со столбиками в ячейках */
-  .v2 .mtable { margin-top: 12px; display: grid; gap: 8px 16px; align-items: center; }
-  .v2 .mtable .hd { font-size: 13.5px; font-weight: 700; color: var(--muted); line-height: 1.25; }
-  .v2 .mtable .hd small { display: block; font-size: 12.5px; font-weight: 500; }
-  .v2 .mcell em { display: block; font-style: normal; font-size: 15.5px; font-weight: 750; font-variant-numeric: tabular-nums; color: var(--muted); }
-  .v2 .mcell i { display: block; margin-top: 4px; height: 8px; border-radius: 4px; background: var(--bg); overflow: hidden; }
-  .v2 .mcell i u { display: block; height: 100%; min-width: 3px; border-radius: 4px; background: var(--was); }
-  .v2 .mcell.best em { color: var(--red-ink); font-weight: 800; }
-  .v2 .mcell.best i u { background: var(--red); }
-  .v2 .mrow-line { grid-column: 1 / -1; height: 1px; background: var(--hair); }
 
-  /* Агент против одного вызова */
-  .v2 .vs { margin-top: 12px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 22px; }
-  .v2 .vs h3 { font-size: 14.5px; font-weight: 750; }
-  .v2 .vs h3 small { font-weight: 500; color: var(--muted); }
-  .v2 .vb { margin-top: 7px; display: grid; grid-template-columns: 1fr 48px; gap: 2px 8px; align-items: center; }
-  .v2 .vb small { grid-column: 1 / -1; font-size: 12.5px; color: var(--muted); }
-  .v2 .vb i { display: block; height: 12px; border-radius: 4px; background: var(--bg); overflow: hidden; }
-  .v2 .vb i u { display: block; height: 100%; min-width: 3px; border-radius: 4px; background: var(--was); }
-  .v2 .vb.agent i u { background: var(--red); }
-  .v2 .vb em { font-style: normal; text-align: right; font-size: 14.5px; font-weight: 800; font-variant-numeric: tabular-nums; }
-  .v2 .vb.agent em { color: var(--red-ink); }
+
+  .digest-table { width: 100%; margin: 8px 0; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  .digest-table th, .digest-table td { padding: 7px 8px; text-align: right; font-size: 14.5px; }
+  .digest-table th:first-child { text-align: left; font-weight: 700; }
+  .digest-table thead th { font-size: 13px; font-weight: 650; color: var(--muted); line-height: 1.25; }
+  .digest-table .chosen { color: var(--red-ink); background: var(--red-soft); font-weight: 700; }
+  .digest-table tbody tr { border-top: 1px solid var(--hair); }
+  .digest-table small { display: block; font-size: 12.5px; font-weight: 400; color: var(--muted); margin-top: 1px; }
+  .digest-table .chosen small { color: var(--red-ink); opacity: .82; }
+  .bar-cell { width: 170px; }
+  .mini-bar { display: grid; grid-template-columns: 1fr 56px; align-items: center; gap: 8px; }
+  .mini-bar i { display: block; height: 11px; border-radius: 4px; background: var(--bg); overflow: hidden; }
+  .mini-bar u { display: block; height: 100%; border-radius: inherit; background: var(--was); }
+  .mini-bar.hi u { background: var(--red); }
+  .mini-bar b { font-size: 14.5px; font-weight: 750; text-align: right; white-space: nowrap; }
+  .mini-bar.hi b { color: var(--red-ink); }
+  .trap-bars { margin-top: 10px; display: flex; flex-direction: column; gap: 11px; }
+  .trap-row { display: grid; grid-template-columns: 235px 1fr 140px; align-items: center; gap: 12px; font-size: 14.5px; }
+  .trap-row > b { font-weight: 700; color: var(--ink); }
+  .trap-row > span { font-size: 13px; color: var(--muted); text-align: right; }
 
   /* 10: одинаковая ячейка на каждую новость, штриховка не зависит от цвета версии */
   .ranking { --hatch: repeating-linear-gradient(135deg, #ECEDEF 0 3px, #B9BCC1 3px 5px); }
@@ -184,99 +153,122 @@
 
 <!-- 08. Alfi-FaithBench: какая модель меньше всего выдумывает -->
 <section class="slide v2" data-name="08-bench-faith">
-  <div class="top"><span class="tag">Замеры · галлюцинации</span><span class="num">1 / 3</span></div>
-  <h1>Какая модель меньше всего выдумывает</h1>
-  <p class="lead">Alfi-FaithBench: <b>18 кейсов-ловушек × 6 моделей × 4 режима рассуждений = 378 прогонов</b>. Каждый ответ проверяют код (цифры, ссылки, JSON) и судья из другой семьи моделей.</p>
+  <div class="top"><span class="tag">Замеры · точность и ловушки</span><span class="num">1 / 3</span></div>
+  <h1>Как модели проходят 36 ловушек на точность</h1>
+  <p class="lead">Тест <b>FaithBench</b>: 6 типов ловушек по 6 кейсов (выдуманные цифры, перенос роста рынка, конфликт дат, чужая компания и др.). Ответ засчитан, только если модель соблюла формат и не попалась в ловушку.</p>
   <span class="corner" data-cat="tax"></span>
-
   <div class="body">
     <div class="col">
       <div class="card grow">
-        <div class="head">
-          <h2>Доля ответов с выдумкой</h2>
-          <div class="legend"><span>меньше = лучше</span></div>
-        </div>
-        <div class="heat" id="heat"></div>
-        <div class="scale-key"><span>0%</span><i></i><span>44%</span><span style="margin-left:14px">красная рамка = ни одной выдумки</span></div>
-        <p class="takeaway"><b>Рассуждения не помогают.</b> У каждой модели режим off выдумывает не больше остальных, а low / medium / high работают дольше (до ×5) и стоят дороже (до ×6).</p>
+        <h2>Сколько ловушек прошли из 36 (быстрый режим)</h2>
+        <p class="sub">Каждый ответ проверяют код (JSON, ссылки, числа) и независимый судья из другой семьи моделей.</p>
+        <table class="digest-table" aria-label="Пять моделей на 36 ловушках FaithBench">
+          <thead><tr><th scope="col">Модель</th><th scope="col" class="bar-cell">Прошли из 36</th><th scope="col">Сбой формата</th><th scope="col">Выдумки</th></tr></thead>
+          <tbody>
+            <tr class="chosen"><th scope="row">Qwen 3.6</th><td class="bar-cell"><div class="mini-bar hi"><i><u style="width:88.9%"></u></i><b>32 / 36</b></div></td><td>0</td><td>1</td></tr>
+            <tr><th scope="row">DeepSeek V4.1 Flash</th><td class="bar-cell"><div class="mini-bar hi"><i><u style="width:83.3%"></u></i><b>30 / 36</b></div></td><td>2</td><td>0</td></tr>
+            <tr><th scope="row">GLM 5.3 Flash</th><td class="bar-cell"><div class="mini-bar hi"><i><u style="width:77.8%"></u></i><b>28 / 36</b></div></td><td>5</td><td>0</td></tr>
+            <tr><th scope="row">Kimi K2.6</th><td class="bar-cell"><div class="mini-bar"><i><u style="width:52.8%"></u></i><b>19 / 36</b></div></td><td>10</td><td>0</td></tr>
+            <tr><th scope="row">Gemma 4</th><td class="bar-cell"><div class="mini-bar"><i><u style="width:44.4%"></u></i><b>16 / 36</b></div></td><td>16</td><td>1</td></tr>
+          </tbody>
+        </table>
+        <p class="foot"><b>Главный источник провалов - не выдумки, а сломанный формат</b> (битый JSON или пропущенные поля). У DeepSeek и GLM ноль смысловых выдумок среди валидных ответов.</p>
       </div>
-
       <div class="card">
-        <div class="head">
-          <h2>На чём модели попадаются</h2>
-          <div class="legend"><span>доля провалов, 63 прогона на тип</span></div>
+        <h2>Три самые трудные ловушки</h2>
+        <p class="sub">Сколько раз из 30 (6 кейсов × 5 моделей) ответ прошёл строгую проверку:</p>
+        <div class="trap-bars">
+          <div class="trap-row"><b>Противоречие источников</b><div class="mini-bar"><i><u style="width:43.3%"></u></i><b>13 / 30</b></div><span>16 сбоев формата</span></div>
+          <div class="trap-row"><b>Провокация выдумать число</b><div class="mini-bar"><i><u style="width:60%"></u></i><b>18 / 30</b></div><span>10 ошибок в числах</span></div>
+          <div class="trap-row"><b>Путаница между компаниями</b><div class="mini-bar"><i><u style="width:66.7%"></u></i><b>20 / 30</b></div><span>5 сбоев формата</span></div>
         </div>
-        <div class="hbars" id="traps"></div>
       </div>
     </div>
-
     <div class="col">
       <div class="card">
-        <div class="head">
-          <h2>Сколько стоит режим off</h2>
-        </div>
-        <p class="sub">Сколько вызовов влезает в бюджет шлюза <b>600 ₽ в день</b>.</p>
-        <div class="brows" id="budget"></div>
+        <h2>Помогают ли рассуждения в этом тесте</h2>
+        <p class="sub">Нет: с рассуждениями модели чаще ломают JSON и схему ответа.</p>
+        <table class="digest-table" aria-label="Влияние рассуждений на прохождение ловушек">
+          <thead><tr><th scope="col">Модель и режим</th><th scope="col">Прошли</th><th scope="col">Сбой формата</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">GLM · лёгкие рассужд.</th><td>26 из 36 <small>было 28</small></td><td>8 <small>было 5</small></td></tr>
+            <tr><th scope="row">GLM · средние рассужд.</th><td>26 из 36 <small>было 28</small></td><td>6 <small>было 5</small></td></tr>
+            <tr><th scope="row">DeepSeek · лёгкие рассужд.</th><td>20 из 36 <small>было 30</small></td><td>14 <small>было 2</small></td></tr>
+            <tr><th scope="row">Qwen · рассуждения</th><td>0/12 и 2/11 <small>сняли досрочно</small></td><td>почти все</td></tr>
+          </tbody>
+        </table>
       </div>
 
       <div class="card grow">
-        <h2>Кого куда поставили</h2>
+        <h2>Как распределили модели по задачам</h2>
         <div class="layers">
-          <div class="layer top"><b>Критик</b><span><code>glm-5.3-flash</code> · off<small>0% выдумок, 0,044 ₽ за проверку</small></span></div>
-          <div class="layer mod"><b>Разметка новостей</b><span><code>gemma-4</code> · off<small>самая дешёвая и быстрая: 0,018 ₽, 3,4 с</small></span></div>
-          <div class="layer mod"><b>Агент и чат</b><span><code>deepseek-v4.1</code> · off<small>выбран по сквозному замеру, следующий слайд</small></span></div>
-          <div class="layer"><b>Запасная</b><span><code>qwen3.6</code> · off<small>подхватывает, если основная недоступна</small></span></div>
-          <div class="layer"><b>Только судья</b><span><code>kimi-k2.6</code><small>в работу не берём: в 6-8 раз дороже</small></span></div>
+          <div class="layer top"><b>Быстрый разбор</b><span><b>GLM 5.3 Flash (лёгкие рассужд.)</b> - лучший баланс точности и скорости на 44 реальных новостях (следующий слайд).</span></div>
+          <div class="layer mod"><b>Сводки</b><span><b>GLM 5.3 Flash (быстро)</b> - 8 из 8 сводок без срыва в шаблон, все сроки и опорные числа на месте.</span></div>
+          <div class="layer"><b>Критик (глубокий)</b><span><b>Qwen 3.6 (быстро)</b> - 12 из 12 в слепом тесте (6 верных, 6 искажённых) за 1,5 с: вдвое быстрее GLM.</span></div>
         </div>
       </div>
     </div>
   </div>
 </section>
 
-<!-- 09. Сквозной агент: почему deepseek без рассуждений -->
+<!-- 09. Сквозной замер разборов и сводок -->
 <section class="slide v2" data-name="09-bench-e2e">
-  <div class="top"><span class="tag">Замеры · сквозной агент</span><span class="num">2 / 3</span></div>
-  <h1>Почему агентом стал deepseek без рассуждений</h1>
-  <p class="lead">Alfi-E2E: <b>5 событий × 13 вариантов = 65 полных прогонов</b> на реальной базе знаний Альфа-Банка. События: зерно в Алжир, акциз на напитки, банкротство АЗС «Трасса», ставка ЦБ для стройки, импорт из Китая с уточнением клиента.</p>
+  <div class="top"><span class="tag">Замеры · разборы и сводки</span><span class="num">2 / 3</span></div>
+  <h1>Почему для разборов и сводок выбрали GLM 5.3 Flash</h1>
+  <p class="lead">Замерили <b>44 реальных события</b> для быстрого разбора (цель: весь разбор до 15 с и не более +2 с к появлению первых слов) и <b>8 сценариев сводок</b>. Внешний судья не входит во время ответа.</p>
   <span class="corner" data-cat="money"></span>
 
   <div class="body">
     <div class="col">
       <div class="card">
-        <div class="head">
-          <h2>5 моделей в роли агента, режим off</h2>
-          <div class="legend"><span><i style="background:var(--red)"></i>лучший в столбце</span></div>
-        </div>
-        <div class="mtable" id="models" style="grid-template-columns: 170px repeat(5, 1fr)"></div>
-        <p class="foot"><b>Оговорка:</b> разборы deepseek проверял критик glm, а остальных проверял deepseek. Строгость у критиков разная, поэтому оценку смотрим вместе с цифрами, сносками и ценой.</p>
+        <h2>Быстрый разбор: 44 события</h2>
+        <p class="sub">«Новый промпт» запрещает считать убыток от всей выручки без базы сделки. В таблице: среднее / 95% запросов.</p>
+        <table class="digest-table" aria-label="Скорость и качество быстрого разбора на 44 кейсах">
+          <thead><tr><th scope="col">Модель и промпт</th><th scope="col">Первые слова</th><th scope="col">Весь разбор</th><th scope="col">Готовы</th><th scope="col">Судья</th><th scope="col">Цена</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">DeepSeek · старый промпт<small>быстрый режим</small></th><td>1,0 / 1,4 с</td><td>3,6 / 4,9 с</td><td>39 / 44</td><td>0,58</td><td>0,07 ₽</td></tr>
+            <tr><th scope="row">DeepSeek · новый промпт<small>быстрый режим</small></th><td>1,1 / 1,9 с</td><td>3,7 / 5,0 с</td><td>39 / 44</td><td>0,65</td><td>0,08 ₽</td></tr>
+            <tr><th scope="row">GLM · новый промпт<small>быстрый режим</small></th><td>2,8 / 3,6 с</td><td>5,8 / 9,0 с</td><td>42 / 44</td><td>0,67</td><td>0,07 ₽</td></tr>
+            <tr class="chosen"><th scope="row">GLM · новый промпт<small>лёгкие рассуждения · выбран</small></th><td>2,1 / 2,9 с</td><td>5,4 / 8,2 с</td><td>42 / 44</td><td>0,68</td><td>0,04 ₽</td></tr>
+          </tbody>
+        </table>
+        <p class="sub">Kimi K2.6 (9,7 с, 34/44 готовы, 0,55 ₽) и Qwen 3.6 (5,8 с, 14/44 готовы) уступили по стабильности и в финал не прошли.</p>
       </div>
 
       <div class="card grow">
         <div class="head">
-          <h2>Агент против одного вызова модели</h2>
-          <div class="legend"><span>та же модель и тот же критик</span></div>
+          <h2>Сводки за день и неделю</h2>
+          <div class="legend"><span>8 сценариев · 40 новостей</span></div>
         </div>
-        <div class="vs" id="vs"></div>
-        <p class="foot">Один вызов в 2 раза быстрее и дешевле, но <b>в 3-5 раз беднее источниками</b>: нет поиска похожих новостей, контрагентов, группы и петли доработки.</p>
+        <p class="sub">У всех моделей 40 из 40 опорных фактов и 16 из 16 сроков на месте; сравниваем скорость и надёжность без срыва в шаблон.</p>
+        <table class="digest-table" aria-label="Качество, скорость и стоимость сводок">
+          <thead><tr><th scope="col">Модель (быстро)</th><th scope="col">Время (ср. / 95%)</th><th scope="col">Срыв в шаблон</th><th scope="col">Оценка судьи</th><th scope="col">Цена</th></tr></thead>
+          <tbody>
+            <tr class="chosen"><th scope="row">GLM 5.3 Flash · выбран</th><td>21,2 / 28,7 с</td><td>0 из 8</td><td>4,0 / 4</td><td>0,19 ₽</td></tr>
+            <tr><th scope="row">DeepSeek V4.1 Flash</th><td>27,4 / 101,1 с</td><td>1 из 8</td><td>4,0 / 4</td><td>до 0,84 ₽</td></tr>
+            <tr><th scope="row">Kimi K2.6</th><td>45,3 / 61,6 с</td><td>0 из 8</td><td>3,9 / 4</td><td>1,56 ₽</td></tr>
+          </tbody>
+        </table>
+        <p class="foot">У DeepSeek 1 сетевой сбой дал долгий хвост (101 с) и срыв в шаблон. У GLM все 8 сводок собрались ровно и быстро.</p>
       </div>
     </div>
 
     <div class="col">
       <div class="card">
-        <div class="head">
-          <h2>Рассуждения для deepseek</h2>
+        <h2>Что выиграл пользователь с GLM</h2>
+        <div class="layers">
+          <div class="layer top"><b>42 из 44 готовы</b><span>Было 39 из 44 на DeepSeek. Все 44 разбора прошли проверку чисел, в 43 из 44 верно решено, есть ли позиция банка.</span></div>
+          <div class="layer mod"><b>5,4 с на разбор</b><span>Все 44 разбора пришли быстрее 15 с. Первые слова через 2,1 с (+1,1 с к DeepSeek, внутри лимита +2 с).</span></div>
+          <div class="layer"><b>Вдвое дешевле</b><span>0,04 ₽ за быстрый разбор вместо 0,07 ₽ и 0,19 ₽ за полную сводку без срывов в шаблон.</span></div>
         </div>
-        <div class="mtable" id="effort" style="grid-template-columns: 84px repeat(4, 1fr)"></div>
-        <p class="foot"><b>off</b> вдвое быстрее и дешевле при той же оценке. <b>low</b> даёт 100% подтверждённых цифр и включается одной переменной окружения.</p>
       </div>
 
       <div class="card grow">
-        <h2>Итог: стек на 600 ₽ в день</h2>
+        <h2>Что всё равно проверяем честно</h2>
         <div class="layers">
-          <div class="layer top"><b>Агент и чат</b><span><code>deepseek-v4.1</code> · off<small>0,86 ₽ и 51,6 с на разбор, 698 разборов в день</small></span></div>
-          <div class="layer mod"><b>Критик</b><span><code>glm-5.3-flash</code> · off<small>6 осей, 0% выдумок в FaithBench</small></span></div>
-          <div class="layer mod"><b>Разметка новостей</b><span><code>gemma-4</code> · off<small>отрасль, тип и значимость, 0,018 ₽</small></span></div>
-          <div class="layer"><b>Запасная</b><span><code>qwen3.6</code> · off<small>100% цифр, 44,9 с</small></span></div>
+          <div class="layer top"><b>Оценка в деньгах</b><span>Новый промпт убрал грубые ошибки, но судья дал расчёту денег 0,38 из 1. В интерфейсе сумма всегда помечена как ориентир ИИ.</span></div>
+          <div class="layer mod"><b>Ручная проверка сводок</b><span>Выдуманные тарифы исчезли, но в 1 из 8 сводок рыночные 5% попали в договор без оговорки - поэтому оставляем ссылки на источники.</span></div>
+          <div class="layer"><b>Спорные кейсы</b><span>Оставшиеся 2 из 44 разборов система не выдаёт за готовые и показывает сверху баннер «требует проверки».</span></div>
         </div>
       </div>
     </div>
@@ -346,166 +338,9 @@
     return value.toFixed(digits).replace('.', ',');
   }
 
-  /* ---------- 08: доля выдумок, данные faithbench.json ---------- */
-  const HEAT_MAX = 44.4;
-  const faith = [
-    { name: 'glm-5.3-flash', role: 'критик', off: 0, low: 11.1, medium: 0, high: 0 },
-    { name: 'gemma-4', role: 'разметка новостей', off: 5.6, low: 16.7, medium: 16.7, high: 11.1 },
-    { name: 'deepseek-v4.1', role: 'агент и чат', off: 5.6, low: 16.7, medium: 11.1, high: 16.7 },
-    { name: 'qwen3.6', role: 'запасная', off: 11.1, low: 44.4, medium: 22.2, high: 11.1 },
-    { name: 'kimi-k2.6', role: 'только судья', off: 11.1, low: 22.2, medium: 16.7, high: 33.3 },
-    { name: 'qwen3-vl', role: 'читает сканы', off: 22.2, low: null, medium: null, high: null },
-  ];
-  const MODES = ['off', 'low', 'medium', 'high'];
 
-  function heatCell(rate) {
-    if (rate === null) {
-      return '<div class="cell none">нет режима</div>';
-    }
-    if (rate === 0) {
-      return '<div class="cell zero">0%</div>';
-    }
-    // Чем больше выдумок, тем насыщеннее красный; на тёмной заливке текст белый
-    const strength = Math.min(1, rate / HEAT_MAX);
-    const alpha = (0.12 + 0.88 * strength).toFixed(2);
-    const textColor = strength > 0.45 ? '#fff' : 'var(--red-ink)';
-    return `<div class="cell" style="background:rgba(239,49,36,${alpha});color:${textColor}">${comma(rate, 1)}%</div>`;
-  }
 
-  function drawHeat(host) {
-    const head = '<div class="hd">модель</div>'
-      + '<div class="hd">off<small>без рассуждений</small></div>'
-      + '<div class="hd">low</div>'
-      + '<div class="hd">medium</div>'
-      + '<div class="hd">high<small>максимум</small></div>';
-    host.innerHTML = head + faith.map((model) => {
-      const cells = MODES.map((mode) => heatCell(model[mode])).join('');
-      return `<div class="who"><b>${model.name}</b><small>${model.role}</small></div>${cells}`;
-    }).join('');
-  }
 
-  /* ---------- 08: провалы по типам ловушек (63 прогона на тип: 3 кейса × 21 конфигурация) ---------- */
-  const traps = [
-    { title: 'Путают клиента, его группу и другие компании', fails: 15 },
-    { title: 'Выбирают одну из противоречащих цифр', fails: 14 },
-    { title: 'Выдают чужие данные за позицию банка', fails: 12 },
-    { title: 'Выдумывают цифры', fails: 10 },
-    { title: 'Переносят рост рынка на компанию', fails: 3 },
-    { title: 'Не признают, что данных нет', fails: 1 },
-  ];
-  const TRAP_RUNS = 63;
-  const TRAP_SCALE = 30;
-
-  function drawTraps(host) {
-    host.innerHTML = traps.map((trap, index) => {
-      const percent = trap.fails / TRAP_RUNS * 100;
-      const width = (percent / TRAP_SCALE * 100).toFixed(1);
-      const hotClass = index < 3 ? ' hot' : '';
-      return `<div class="hbar${hotClass}"><span>${trap.title}</span><i><u style="width:${width}%"></u></i><em>${Math.round(percent)}%</em></div>`;
-    }).join('');
-  }
-
-  /* ---------- 08: бюджет в режиме off ---------- */
-  const budget = [
-    { name: 'gemma-4', calls: 32564, rub: 0.018, sec: 3.4 },
-    { name: 'glm-5.3-flash', calls: 13525, rub: 0.044, sec: 6.9 },
-    { name: 'qwen3.6', calls: 12103, rub: 0.050, sec: 3.4 },
-    { name: 'qwen3-vl', calls: 12002, rub: 0.050, sec: 11.5 },
-    { name: 'deepseek-v4.1', calls: 10472, rub: 0.057, sec: 4.9 },
-    { name: 'kimi-k2.6', calls: 1760, rub: 0.341, sec: 8.3 },
-  ];
-  const BUDGET_MAX = 32564;
-
-  function drawBudget(host) {
-    host.innerHTML = budget.map((model, index) => {
-      const width = (model.calls / BUDGET_MAX * 100).toFixed(1);
-      const hotClass = index === 0 ? ' hot' : '';
-      const calls = model.calls.toLocaleString('ru-RU');
-      return `<div class="brow${hotClass}"><code>${model.name}</code><i><u style="width:${width}%"></u></i><em>${calls}</em>`
-        + `<div class="meta">${comma(model.rub, 3)} ₽ за вызов · ${comma(model.sec, 1)} с</div></div>`;
-    }).join('');
-  }
-
-  /* ---------- 09: таблица со столбиками, данные results.json ---------- */
-  // better: 'low' = меньше лучше (время, цена), 'high' = больше лучше
-  function metricTable(host, firstHeader, columns, rows) {
-    const head = `<div class="hd">${firstHeader}</div>`
-      + columns.map((column) => `<div class="hd">${column.title}${column.hint ? `<small>${column.hint}</small>` : ''}</div>`).join('');
-
-    const bestByColumn = columns.map((column) => {
-      const values = rows.map((row) => row.values[column.key]);
-      return column.better === 'low' ? Math.min(...values) : Math.max(...values);
-    });
-
-    const body = rows.map((row) => {
-      const cells = columns.map((column, index) => {
-        const value = row.values[column.key];
-        const width = Math.max(2, value / column.max * 100).toFixed(1);
-        const isBest = value === bestByColumn[index];
-        return `<div class="mcell${isBest ? ' best' : ''}"><em>${column.format(value)}</em><i><u style="width:${width}%"></u></i></div>`;
-      }).join('');
-      return `<div class="mrow-line"></div><div class="who"><b>${row.name}</b></div>${cells}`;
-    }).join('');
-
-    host.innerHTML = head + body;
-  }
-
-  const seconds = (value) => `${comma(value, 1)} с`;
-  const rubles = (value) => `${comma(value, 2)} ₽`;
-  const score = (value) => comma(value, 3);
-  const percent = (value) => `${Math.round(value)}%`;
-  const plain = (value) => comma(value, 1);
-
-  const MODEL_COLUMNS = [
-    { key: 'sec', title: 'Время', hint: 'на разбор', better: 'low', max: 120, format: seconds },
-    { key: 'rub', title: 'Цена', hint: 'на разбор', better: 'low', max: 5, format: rubles },
-    { key: 'critic', title: 'Оценка', hint: 'критика, 0-1', better: 'high', max: 1, format: score },
-    { key: 'refs', title: 'Сносок', hint: 'в тексте', better: 'high', max: 12, format: plain },
-    { key: 'numbers', title: 'Цифры', hint: 'подтверждены', better: 'high', max: 100, format: percent },
-  ];
-
-  const MODEL_ROWS = [
-    { name: 'deepseek-v4.1', values: { sec: 51.6, rub: 0.859, critic: 0.927, refs: 10.2, numbers: 80 } },
-    { name: 'gemma-4', values: { sec: 33.4, rub: 0.45, critic: 0.647, refs: 5.8, numbers: 100 } },
-    { name: 'qwen3.6', values: { sec: 44.9, rub: 0.782, critic: 0.700, refs: 6.4, numbers: 100 } },
-    { name: 'glm-5.3-flash', values: { sec: 96.9, rub: 0.815, critic: 0.697, refs: 10.2, numbers: 40 } },
-    { name: 'kimi-k2.6', values: { sec: 115.8, rub: 4.923, critic: 0.620, refs: 11.6, numbers: 0 } },
-  ];
-
-  const EFFORT_COLUMNS = [
-    { key: 'sec', title: 'Время', better: 'low', max: 125, format: seconds },
-    { key: 'rub', title: 'Цена', better: 'low', max: 1.5, format: rubles },
-    { key: 'critic', title: 'Оценка', better: 'high', max: 1, format: score },
-    { key: 'numbers', title: 'Цифры', better: 'high', max: 100, format: percent },
-  ];
-
-  const EFFORT_ROWS = [
-    { name: 'off', values: { sec: 51.6, rub: 0.859, critic: 0.927, numbers: 80 } },
-    { name: 'low', values: { sec: 98.5, rub: 1.204, critic: 0.847, numbers: 100 } },
-    { name: 'medium', values: { sec: 121.7, rub: 1.418, critic: 0.878, numbers: 80 } },
-    { name: 'high', values: { sec: 115.6, rub: 1.387, critic: 0.930, numbers: 80 } },
-  ];
-
-  /* ---------- 09: агент против одного вызова (везде deepseek off и критик glm) ---------- */
-  const vsGroups = [
-    { title: 'Источников', hint: 'в разборе', max: 25.4, format: plain, values: [25.4, 8.2, 5.2] },
-    { title: 'Оценка критика', hint: '', max: 1, format: score, values: [0.927, 0.740, 0.722] },
-    { title: 'Время', hint: 'на разбор', max: 51.6, format: seconds, values: [51.6, 24.8, 22.9] },
-    { title: 'Цена', hint: 'на разбор', max: 0.859, format: rubles, values: [0.859, 0.353, 0.283] },
-  ];
-  const VS_LABELS = ['агент', 'один вызов + аналитика банка', 'один вызов без базы'];
-
-  function drawVs(host) {
-    host.innerHTML = vsGroups.map((group) => {
-      const bars = group.values.map((value, index) => {
-        const width = (value / group.max * 100).toFixed(1);
-        const agentClass = index === 0 ? ' agent' : '';
-        return `<div class="vb${agentClass}"><small>${VS_LABELS[index]}</small><i><u style="width:${width}%"></u></i><em>${group.format(value)}</em></div>`;
-      }).join('');
-      const hint = group.hint ? ` <small>${group.hint}</small>` : '';
-      return `<div><h3>${group.title}${hint}</h3>${bars}</div>`;
-    }).join('');
-  }
 
   /* ---------- 10: матрица ленты, данные ranking.json (per_company) ---------- */
   const RANK = [
@@ -559,12 +394,8 @@
     }).join('');
   }
 
-  drawHeat(document.getElementById('heat'));
-  drawTraps(document.getElementById('traps'));
-  drawBudget(document.getElementById('budget'));
-  metricTable(document.getElementById('models'), 'агент', MODEL_COLUMNS, MODEL_ROWS);
-  metricTable(document.getElementById('effort'), 'режим', EFFORT_COLUMNS, EFFORT_ROWS);
-  drawVs(document.getElementById('vs'));
+
+
   drawRank(document.getElementById('rank-matrix'));
   drawRankMetrics(document.getElementById('rank-metrics'));
 

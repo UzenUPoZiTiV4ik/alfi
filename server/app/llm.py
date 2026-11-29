@@ -223,7 +223,9 @@ def chat(
         raise LLMError("LLM_API_KEY не задан")
 
     primary = model or config.MODELS[role]
-    chain = [primary] + ([config.MODELS["fallback"]] if primary != config.MODELS["fallback"] and role != "vision" else [])
+    # The primary critic may also be the service-wide fallback. Keep a distinct reviewer on failure.
+    backup = config.MODELS['critic_fallback' if role == 'critic' else 'fallback']
+    chain = [primary] + ([backup] if primary != backup and role != 'vision' else [])
     use_reasoning = config.reasoning_enabled(purpose, reasoning)
     last_err = ""
     for mi, m in enumerate(chain[:1] if single_attempt else chain):
@@ -381,7 +383,8 @@ def parse_partial_json(text: str) -> dict | None:
     return obj if isinstance(obj, dict) else None
 
 
-def chat_json_stream(messages: list[dict], *, on_partial=None, throttle_ms=150, **kw) -> tuple[Any, dict]:
+def chat_json_stream(messages: list[dict], *, on_partial=None, on_stream_fallback=None, throttle_ms=150,
+                     stream_only=False, **kw) -> tuple[Any, dict]:
     if not config.LLM_API_KEY:
         raise LLMError('LLM_API_KEY не задан')
     model = kw.get('model') or config.MODELS[kw.get('role', 'agent')]
@@ -450,7 +453,11 @@ def chat_json_stream(messages: list[dict], *, on_partial=None, throttle_ms=150, 
             ms = int((time.monotonic() - started) * 1000)
             cost = _log(claim, purpose, model, kw.get('run_id'), usage, ms, True)
             return obj, {'content': content, 'tool_calls': [], 'usage': usage, 'cost': spent + cost, 'model': model,
-                         'ms': ms, 'fallback': False, 'reasoning': body['reasoning']['enabled']}
+                         'ms': ms, 'fallback': False, 'stream_options': include_usage, 'reasoning': body['reasoning']['enabled']}
+    if stream_only:
+        raise LLMError('Не получен полный JSON по стриму')
     # Слот и бронь потока уже освобождены, дальше обычная цепочка повторов и запасных моделей.
+    if on_stream_fallback:
+        on_stream_fallback()
     obj, meta = chat_json(messages, **kw)
     return obj, {**meta, 'cost': meta['cost'] + spent, 'stream_fallback': True}

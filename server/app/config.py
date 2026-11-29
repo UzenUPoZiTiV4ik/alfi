@@ -80,10 +80,21 @@ LLM_REASONING_EFFORT = env("LLM_REASONING_EFFORT", "").strip().lower()
 LLM_TIMEOUT = float(env("LLM_TIMEOUT", "90"))
 # Демо-разбор по шаблону: "1" - всегда, "auto" - когда шлюз LLM недоступен, "0" - никогда
 INSIGHT_DEMO = env("INSIGHT_DEMO", "auto").lower()
-# Режим разбора: "fast" - один компактный вызов модели и проверка правилами (около 10 секунд),
-# "deep" - план, доп. поиск, независимый критик и доработка (30-50 секунд)
+# "fast" - поток и проверка правилами; "deep" - план, поиск, независимый критик и доработка.
+# TTFT и полное время измеряются отдельно: см. раздел «замеры» в README.
 INSIGHT_MODE = env("INSIGHT_MODE", "fast").strip().lower()
 FAST_SYNTH_MAX_TOKENS = 1600
+
+
+def _fast_routing() -> tuple[str, str]:
+    # Сохраняем смысл явного MODEL_AGENT в существующих установках, если MODEL_FAST не задан.
+    winner = 'z-ai/glm-5.3-flash'
+    model = env('MODEL_FAST') or env('MODEL_AGENT') or winner
+    effort = env('FAST_REASONING_EFFORT', 'low' if model == winner else 'off').strip().lower()
+    return model, 'low' if effort == 'low' else 'off'
+
+
+_FAST_MODEL, FAST_REASONING_EFFORT = _fast_routing()
 
 
 def reasoning_enabled(purpose: str, override: bool | None = None) -> bool:
@@ -110,18 +121,21 @@ ALLOWED_MODELS = {
     "moonshotai/kimi-k2.6",
 }
 
-# Роли моделей подобраны по замерам качество/цена (см. README и Word-документ)
+# Роли и условия измерений: README, docs/bench. Разделяем разные требования к задержке и формату.
 MODELS = {
-    "agent": env("MODEL_AGENT", "deepseek/deepseek-v4.1-flash"),     # план, синтез, чат, триаж
+    "agent": env("MODEL_AGENT", "deepseek/deepseek-v4.1-flash"),     # deep, чат, триаж и редактирование
+    "fast": _FAST_MODEL,                                              # потоковый синтез и точечная доработка
+    "digest": env("MODEL_DIGEST", "z-ai/glm-5.3-flash"),             # сводки за день и неделю, без reasoning
     "extract": env("MODEL_EXTRACT", "google/gemma-4-26b-a4b-it"),    # разметка новостей пачками
-    "critic": env("MODEL_CRITIC", "z-ai/glm-5.3-flash"),             # независимая проверка
+    "critic": env("MODEL_CRITIC", "qwen/qwen3.6-35b-a3b"),           # независимая проверка только в deep
+    "critic_fallback": env("MODEL_CRITIC_FALLBACK", "z-ai/glm-5.3-flash"),
     "fallback": env("MODEL_FALLBACK", "qwen/qwen3.6-35b-a3b"),       # запасная при сбоях
     "vision": env("MODEL_VISION", "qwen/qwen3-vl-30b-a3b-instruct"), # OCR сканов на Linux
 }
 
 # ---------- Бюджет ----------
-# Жёсткий лимит ключа 500 ₽/сутки (сброс 00:00 UTC). Мягкий порог сервиса ниже:
-# после него новые глубокие разборы не стартуют, работают кэш и правила.
+# Локальные предохранители ниже квоты шлюза. Лимит и остаток самого ключа см. в /key/info.
+# После мягкого порога разборы не стартуют, работают кэш и правила.
 BUDGET_SOFT_RUB = float(env("BUDGET_SOFT_RUB", "400"))
 BUDGET_HARD_RUB = float(env("BUDGET_HARD_RUB", "450"))
 

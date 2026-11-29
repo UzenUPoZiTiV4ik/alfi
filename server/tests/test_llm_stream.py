@@ -61,13 +61,52 @@ def test_broken_stream_releases_budget_before_fallback(monkeypatch):
         return httpx.Response(200, json={'choices': [{'message': {'content': '{"a":1}'}}], 'usage': {'cost': 0.01}})
 
     mock_gateway(monkeypatch, gateway)
-    obj, meta = llm.chat_json_stream([])
+    fallback_events = []
+    obj, meta = llm.chat_json_stream([], on_stream_fallback=lambda: fallback_events.append('fallback'))
+    assert fallback_events == ['fallback']
     assert meta['stream_fallback'] and obj == {'a': 1}
     assert meta['cost'] == pytest.approx(llm.spent_today())
     monkeypatch.setattr(config, 'BUDGET_HARD_RUB', 0)
     with pytest.raises(llm.BudgetExceeded):
         llm.chat_json_stream([])
     assert len(db.q('SELECT * FROM llm_calls')) == 2
+
+
+def test_smoke_does_not_retry_non_streaming_and_low_uses_configured_model(monkeypatch):
+    requests = []
+
+    def gateway(request):
+        requests.append(json.loads(request.content))
+        return httpx.Response(200, text='data: [DONE]\n\n')
+
+    mock_gateway(monkeypatch, gateway)
+    monkeypatch.setitem(config.MODELS, 'agent', 'z-ai/glm-5.3-flash')
+    with pytest.raises(llm.LLMError):
+        llm.chat_json_stream([], stream_only=True, role='agent', reasoning=True, reasoning_effort='low')
+    assert len(requests) == 1
+    assert requests[0]['model'] == 'z-ai/glm-5.3-flash'
+    assert requests[0]['reasoning'] == {'enabled': True, 'effort': 'low'}
+
+
+def test_critic_can_recover_when_its_primary_is_the_general_fallback(monkeypatch):
+    reviewer = 'qwen/qwen3.6-35b-a3b'
+    backup = 'z-ai/glm-5.3-flash'
+    monkeypatch.setitem(config.MODELS, 'critic', reviewer)
+    monkeypatch.setitem(config.MODELS, 'fallback', reviewer)
+    monkeypatch.setitem(config.MODELS, 'critic_fallback', backup)
+    calls = []
+
+    def gateway(request):
+        body = json.loads(request.content)
+        calls.append(body)
+        if body['model'] == reviewer:
+            return httpx.Response(404)
+        return httpx.Response(200, json={'choices': [{'message': {'content': 'ok'}}], 'usage': {'cost': 0.01}})
+
+    mock_gateway(monkeypatch, gateway)
+    reply = llm.chat([], role='critic', reasoning=True)
+    assert [body['model'] for body in calls] == [reviewer, backup]
+    assert not calls[-1]['reasoning']['enabled'] and reply['fallback']
 
 
 def test_ephemeral_sse_and_reconnect(monkeypatch):

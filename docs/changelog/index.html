@@ -379,13 +379,13 @@
     <div class="col">
       <div class="card">
         <div class="head">
-          <h2>Путь разбора до показа</h2>
+          <h2>Глубокий разбор: путь до показа</h2>
           <div class="legend"><span><i style="background:var(--was)"></i>было</span><span><i style="background:var(--red)"></i>новое</span></div>
         </div>
         <div class="steps" style="grid-template-columns: repeat(6, 1fr)">
           <div><i></i><b>Пишет разбор</b><span>по найденным источникам</span></div>
           <div><i></i><b>Правила</b><span>проверки кодом, без ИИ</span></div>
-          <div><i></i><b>Критик</b><span>модель другой семьи</span></div>
+          <div><i></i><b>Критик</b><span>Qwen без рассуждений</span></div>
           <div><i></i><b>Доработка</b><span>точечно по замечаниям</span></div>
           <div class="is-new"><i class="hot"></i><b>Повторная проверка</b><span>правила и критик ещё раз</span></div>
           <div class="is-new"><i class="hot"></i><b>Статус готовности</b><span>«готов» или «требует проверки»</span></div>
@@ -411,7 +411,7 @@
           <span class="tot">6</span>
         </div>
         <div class="notes">
-          <p><b>Новые правила:</b> у каждой возможности указаны условия, и учтены уточнения пользователя (11-е, если они есть).</p>
+          <p><b>В быстром режиме критика нет:</b> модель отдаёт ответ потоком, код проверяет правила, при критической ошибке модель правит нужные поля.</p>
           <p><b>Правило цифр</b> теперь называет каждое неподтверждённое число, а не просто «есть проблема».</p>
         </div>
       </div>
@@ -428,8 +428,8 @@
             <p>Компания строит инженерные сооружения в Иркутске.</p>
           </div>
           <div>
-            <h3 class="bad">Как ошиблась gemma-4 (high)</h3>
-            <p>«Перенесла рост СПб на иркутскую компанию как прямую возможность»<small>вердикт судьи в бенчмарке</small></p>
+            <h3 class="bad">Как выглядит ошибка</h3>
+            <p>«Компания выиграет от роста петербургского рынка».<small>Пример вывода, который не следует из новости: нет ни местных заказов, ни связи с жильём.</small></p>
           </div>
           <div>
             <h3>Теперь у возможности 2 обязательных поля</h3>
@@ -471,10 +471,10 @@
 
       <div class="card">
         <div class="head">
-          <h2>18 ловушек, 6 моделей</h2>
+          <h2>FaithBench: 36 ловушек</h2>
           <div class="legend"><span>режим без рассуждений</span></div>
         </div>
-        <p class="sub">Доля ответов с выдумкой. Судит модель другой семьи.</p>
+        <p class="sub">Сколько из 36 ловушек модель прошла без выдумок и сбоев формата.</p>
         <div class="models" id="models"></div>
       </div>
     </div>
@@ -493,7 +493,7 @@
     <div class="col">
       <div class="card">
         <div class="head">
-          <h2>История чата привязана к новости</h2>
+          <h2>У каждой новости и сводки свой чат</h2>
           <div class="legend"><span>1 плашка = 1 сообщение</span></div>
         </div>
         <div class="threads">
@@ -512,7 +512,7 @@
             </div>
           </div>
         </div>
-        <p class="sub" style="margin-top:12px">Сноски на новости и аналитику банка сохраняются в истории и возвращаются, когда открываешь диалог снова.</p>
+        <p class="sub" style="margin-top:12px">Новость хранит историю по news_id, сводка - по digest_id. При повторном открытии возвращаются и сообщения, и сноски на источники.</p>
       </div>
 
       <div class="card">
@@ -733,20 +733,19 @@
 
   // ---------- Слайд 2: FaithBench, режим off, данные из docs/bench/faithbench.json ----------
   const models = [
-    { name: 'glm-5.3-flash', role: 'у нас критик', rate: 0 },
-    { name: 'gemma-4', role: 'разметка новостей', rate: 5.6 },
-    { name: 'deepseek-v4.1', role: 'пишет разборы', rate: 5.6 },
-    { name: 'qwen3.6', role: 'запасная', rate: 11.1 },
-    { name: 'kimi-k2.6', role: 'не используем', rate: 11.1 },
-    { name: 'qwen3-vl', role: 'читает сканы', rate: 22.2 },
+    { name: 'Qwen 3.6', passed: 32 },
+    { name: 'DeepSeek V4.1 Flash', passed: 30 },
+    { name: 'GLM 5.3 Flash', passed: 28 },
+    { name: 'Kimi K2.6', passed: 19 },
+    { name: 'Gemma 4', passed: 16 },
   ];
-  const MODELS_MAX = 25;
+  const FAITH_CASES = 36;
 
   document.getElementById('models').innerHTML = models.map((model) => {
-    const width = (model.rate / MODELS_MAX * 100).toFixed(1);
-    const isBest = model.rate === 0;
-    const value = String(model.rate).replace('.', ',') + '%';
-    return `<div class="model${isBest ? ' best' : ''}"><div><b>${model.name}</b><small>${model.role}</small></div>`
+    const width = (model.passed / FAITH_CASES * 100).toFixed(1);
+    const isBest = model.passed === models[0].passed;
+    const value = `${model.passed}/${FAITH_CASES}`;
+    return `<div class="model${isBest ? ' best' : ''}"><div><b>${model.name}</b></div>`
       + `<i><u style="width:${width}%"></u></i><em>${value}</em></div>`;
   }).join('');
 </script>

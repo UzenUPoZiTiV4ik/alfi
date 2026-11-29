@@ -6,7 +6,7 @@
 <meta name="viewport" content="width=1600">
 <!--
   Changelog-карточки к финалу. Каждый .slide рендерится в PNG 3200×2000:
-  node docs/diagrams/render.js docs/changelog/index.html docs/changelog
+  node docs/diagrams/render.js "$PWD/docs/changelog/index.html" docs/changelog
 -->
 <style>
   :root {
@@ -246,27 +246,28 @@
   .layer.mod { background: var(--red-soft); }
   .layer.mod code, .layer.mod span { color: var(--red-ink); }
   /* ===== Слайд 4 ===== */
-  .s4 { display: flex; flex-direction: column; gap: 18px; height: 100%; }
-  .shots { display: grid; grid-template-columns: 1fr 56px 1fr; align-items: center; }
-  .frame { background: #fff; border-radius: 22px; overflow: hidden; box-shadow: 0 1px 0 rgba(11,11,12,.04), 0 14px 34px -18px rgba(11,11,12,.28); }
-  .frame.after { box-shadow: 0 0 0 3px var(--red), 0 18px 40px -18px rgba(239,49,36,.45); }
-  .chrome { height: 44px; padding: 0 14px; display: flex; align-items: center; gap: 12px; border-bottom: 1px solid #ECEDEF; }
-  .dots { display: flex; gap: 6px; }
-  .dots i { width: 10px; height: 10px; border-radius: 50%; background: #D5D7DB; }
-  .url { flex: 1; height: 26px; border-radius: 8px; background: var(--bg); display: flex; align-items: center; padding: 0 10px; font: 600 12.5px/1 ui-monospace, Menlo, monospace; color: var(--muted); min-width: 0; }
-  .badge { height: 28px; padding: 0 12px; border-radius: 9px; display: inline-flex; align-items: center; font-size: 13.5px; font-weight: 800; letter-spacing: .01em; white-space: nowrap; }
-  .badge.was { background: #E3E4E7; color: #55585E; }
-  .badge.now { background: var(--red); color: #fff; }
-  .shot { display: block; width: 100%; aspect-ratio: 16 / 10; object-fit: cover; object-position: top left; background: var(--bg); }
-  .arrow { justify-self: center; width: 40px; height: 40px; border-radius: 50%; background: var(--red); color: #fff; display: grid; place-items: center; font-size: 20px; font-weight: 800; box-shadow: 0 6px 16px -6px rgba(239,49,36,.6); }
-  .changes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; flex: 1; min-height: 0; }
-  .chg { background: #fff; border-radius: 20px; padding: 18px 20px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
-  .chg .head { display: flex; align-items: center; justify-content: flex-start; gap: 10px; }
-  .chg .was-line { margin-top: auto; padding-top: 12px; border-top: 1px solid #ECEDEF; font-size: 13px; line-height: 1.4; color: var(--muted); }
-  .chg .was-line i { font-style: normal; font-weight: 800; color: #8E9197; margin-right: 4px; }
-  .chg .n { flex: none; width: 26px; height: 26px; border-radius: 8px; background: #FDECEA; color: var(--red); display: grid; place-items: center; font-size: 13.5px; font-weight: 800; }
-  .chg b { font-size: 16px; line-height: 1.25; font-weight: 750; color: var(--ink); letter-spacing: -.01em; }
-  .chg > span { font-size: 15.5px; line-height: 1.42; color: var(--text); }
+  .ui-compare { display: flex; flex-direction: column; gap: 14px; }
+  .ui-shots { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; }
+  .ui-shots figure { padding: 18px 20px; }
+  .ui-shots figcaption { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 10px; }
+  .ui-shots h2 { display: flex; align-items: center; gap: 10px; }
+  .ui-shots h2::before { content: ''; width: 38px; height: 8px; border-radius: 4px; background: var(--was); }
+  .ui-shots .final h2::before { background: var(--red); }
+  .ui-shots figcaption span { font-size: 14px; color: var(--muted); }
+  .ui-shots img { display: block; width: 100%; height: auto; border-radius: 8px; }
+  .ui-details { flex: 1; display: grid; grid-template-columns: 1fr 510px; gap: 16px; }
+  .ui-diff { width: 100%; margin-top: 8px; border-collapse: collapse; table-layout: fixed; text-align: left; }
+  .ui-diff th, .ui-diff td { padding: 6px 12px 6px 0; font-size: 15px; line-height: 1.3; vertical-align: baseline; }
+  .ui-diff thead th { font-size: 14px; color: var(--muted); }
+  .ui-diff thead .new { color: var(--red-ink); }
+  .ui-diff tbody tr { border-top: 1px solid var(--hair); }
+  .ui-diff tbody td:first-of-type { color: var(--muted); }
+  .ui-diff :is(th, td):last-child { padding-right: 0; }
+  .ui-example { margin: 9px 0; display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+  .ui-example div { padding: 10px 14px; border-radius: 8px; background: var(--red-wash); }
+  .ui-example dt { font-size: 14px; color: var(--red-ink); }
+  .ui-example dd { margin-top: 4px; font-size: 23px; line-height: 1.2; font-weight: 750; font-variant-numeric: tabular-nums; }
+  .ui-example small { display: block; margin-top: 4px; color: var(--muted); font-size: 14px; font-weight: 400; }
 
   .mods { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 3px; }
   .mods div { border-radius: 8px; padding: 9px 12px; background: var(--red-soft); }
@@ -604,26 +605,43 @@
 <!-- 4. Интерфейс до и после -->
 <section class="slide" data-name="04-ui-before-after">
   <div class="top"><span class="tag">Интерфейс</span><span class="num">4 / 4</span></div>
-  <h1>Обновление интерфейса: главный экран ДО и ПОСЛЕ</h1>
-  <p class="lead">К финалу в карточке сразу видно <b>деньги и сроки</b>, а справа вместо команды один Альфи с чатами и сводками.</p>
+  <h1>Как изменился главный экран ленты</h1>
+  <p class="ask">Теперь в карточке сразу видны <b>деньги и сроки</b>, а справа вместо команды помощников один Альфи с историей чатов и сводками.</p>
   <span class="corner" data-cat="alfi"></span>
-  <div class="body s4">
-    <div class="shots">
-      <div class="frame">
-        <div class="chrome"><div class="dots"><i></i><i></i><i></i></div><span class="badge was">ДО · отборочная версия</span><div class="url">alfi / лента</div></div>
-        <img class="shot" src="ui-before.png" alt="Главный экран до редизайна">
-      </div>
-      <div class="arrow">→</div>
-      <div class="frame after">
-        <div class="chrome"><div class="dots"><i></i><i></i><i></i></div><span class="badge now">ПОСЛЕ · финал</span><div class="url">alfi / лента</div></div>
-        <img class="shot" src="ui-after.png" alt="Главный экран после редизайна">
-      </div>
+  <div class="body ui-compare">
+    <div class="ui-shots">
+      <figure class="card">
+        <figcaption><h2>Было</h2><span>Отборочный этап</span></figcaption>
+        <img src="ui-before.png" width="1440" height="900" alt="Лента с вкладкой «Риски», главным событием и командой помощников">
+      </figure>
+      <figure class="card final">
+        <figcaption><h2>Стало</h2><span>Финал</span></figcaption>
+        <img src="ui-after.png" width="1440" height="900" alt="Лента с календарём, поиском по всем событиям, историей чатов и сводками">
+      </figure>
     </div>
-    <div class="changes">
-      <div class="chg"><div class="head"><span class="n">1</span><b>Карточка новости</b></div><span>Сколько стоит компании, дедлайн, что сделать и мнение Альфа-Банка</span><p class="was-line"><i>ДО</i>сферы бизнеса и один шаг</p></div>
-      <div class="chg"><div class="head"><span class="n">2</span><b>Главное и сроки</b></div><span>Карусель «Главное сейчас» с цифрами и календарь сроков на неделю</span><p class="was-line"><i>ДО</i>одно событие без цифр и сроков</p></div>
-      <div class="chg"><div class="head"><span class="n">3</span><b>Один Альфи</b></div><span>Вместо команды «Прошлые чаты» и сводки за день и неделю</span><p class="was-line"><i>ДО</i>три помощника со счётчиками</p></div>
-      <div class="chg"><div class="head"><span class="n">4</span><b>Все события и поиск</b></div><span>«Все» по умолчанию, поиск и «Проверить свою новость» одной полоской</span><p class="was-line"><i>ДО</i>старт с «Рисков», без поиска</p></div>
+    <div class="ui-details">
+      <div class="card">
+        <h2>Что изменилось для компании</h2>
+        <table class="ui-diff" aria-label="Изменения в четырёх частях экрана">
+          <colgroup><col style="width:18%"><col style="width:34%"><col></colgroup>
+          <thead><tr><th scope="col">На экране</th><th scope="col">Было</th><th scope="col" class="new">Стало</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Обзор</th><td>Одно главное событие</td><td>Карусель событий с цифрами и календарь сроков</td></tr>
+            <tr><th scope="row">Поиск</th><td>Старт с «Рисков», без поиска</td><td>Открыты «Все»; поиск и проверка своей новости рядом</td></tr>
+            <tr><th scope="row">Карточка</th><td>Сферы бизнеса и один шаг</td><td>Деньги, срок, следующий шаг и мнение Альфа-Банка</td></tr>
+            <tr><th scope="row">Помощник</th><td>Альфи и три профильных помощника</td><td>Один Альфи, прошлые чаты и сводки за день и неделю</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="card grow">
+        <h2>Пример из финальной карточки</h2>
+        <p class="sub">Новость о росте акцизов на напитки.</p>
+        <dl class="ui-example">
+          <div><dt>Влияние на компанию</dt><dd>≈ −1–3%<small>к марже по этим напиткам</small></dd></div>
+          <div><dt>Дедлайн</dt><dd>до 15 декабря<small>через 17 дней</small></dd></div>
+        </dl>
+        <p class="foot">Оба поля в интерфейсе помечены как <b>«оценка AI»</b>.</p>
+      </div>
     </div>
   </div>
 </section>

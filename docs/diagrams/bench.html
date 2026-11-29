@@ -7,7 +7,7 @@
 <!--
   Слайды замеров. Данные: docs/bench/faithbench.json, results.json, ranking.json.
   Рендер: node docs/diagrams/render.js "$PWD/docs/diagrams/bench.html" docs/diagrams
-  Слайды 08 и 09 оформлены как changelog-карточки (класс .v2, свои стили ниже), слайд 10 в прежнем стиле.
+  Все три слайда используют оформление changelog-карточек (.v2).
 -->
 <style>
   :root {
@@ -21,11 +21,6 @@
     --bg: #F3F4F5;
     --fill: #EAEBED;
     --gray: #A3A6AD;
-    --green: #2E8A3A;
-    --green-soft: #E6F3E8;
-    --amber: #B87500;
-    --amber-soft: #FDF1DC;
-    --dark: #151517;
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body { font-family: Inter, -apple-system, "SF Pro Text", "Segoe UI", Roboto, Arial, sans-serif; background: #D9DADD; color: var(--text); -webkit-font-smoothing: antialiased; }
@@ -44,78 +39,13 @@
 
   /* Карточки */
   .card { background: #fff; border-radius: 26px; padding: 24px 28px; min-width: 0; min-height: 0; }
-  .card.dark { background: var(--dark); color: #fff; }
   .col { display: flex; flex-direction: column; gap: 16px; min-width: 0; min-height: 0; }
-  .k { display: flex; align-items: center; gap: 10px; font-size: 12.5px; font-weight: 800; letter-spacing: .07em; text-transform: uppercase; color: var(--muted); }
-  .card.dark .k { color: rgba(255,255,255,.5); }
 
   .legend { display: flex; flex-wrap: wrap; gap: 8px 16px; font-size: 13px; font-weight: 600; color: var(--muted); }
   .legend span { display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; }
   .legend i { width: 14px; height: 14px; border-radius: 4px; display: inline-block; }
-  .legend i.dot { border-radius: 50%; }
 
-  .pill { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 7px; font-size: 12.5px; font-weight: 800; white-space: nowrap; }
-  .pill.g { background: var(--green-soft); color: var(--green); }
-
-  /* ===== 10 Ranking ===== */
-  .b10 { grid-template-columns: 1fr 500px; }
-  .rank { display: flex; flex-direction: column; padding: 26px 30px 24px; }
-  .hero { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; }
-  .hero-num { display: flex; align-items: center; gap: 18px; margin-top: 8px; }
-  .hero-num .was { font-size: 64px; font-weight: 800; letter-spacing: -.04em; color: #B4B7BD; line-height: 1; font-variant-numeric: tabular-nums; }
-  .hero-num .now { font-size: 64px; font-weight: 800; letter-spacing: -.04em; color: var(--ink); line-height: 1; font-variant-numeric: tabular-nums; }
-  .hero-num .arr { width: 44px; height: 44px; border-radius: 50%; background: var(--red); color: #fff; display: grid; place-items: center; font-size: 22px; font-weight: 800; box-shadow: 0 6px 16px -6px rgba(239,49,36,.6); }
-  .hero-num .pill { height: 30px; font-size: 15px; padding: 0 11px; border-radius: 9px; margin-left: 4px; }
-  .hero-side { text-align: right; font-size: 14px; line-height: 1.5; color: var(--muted); padding-bottom: 4px; white-space: nowrap; }
-  .hero-side b { color: var(--ink); font-weight: 750; }
-  .matrix { margin-top: 18px; flex: 1; display: flex; flex-direction: column; border-radius: 18px; background: var(--bg); padding: 14px 20px 12px; }
-  .mx-row { display: grid; grid-template-columns: 112px 400px 40px 1fr; align-items: center; column-gap: 12px; }
-  .mx-head { padding-bottom: 6px; }
-  .mx-head span { font-size: 12px; font-weight: 800; letter-spacing: .07em; text-transform: uppercase; color: var(--muted); }
-  .mx-head span.r { color: var(--red); }
-  .mx-body { flex: 1; display: flex; flex-direction: column; justify-content: space-around; }
-  .mx-row .co { font-size: 14.5px; font-weight: 700; color: var(--ink); }
-  .mx-row .co small { display: block; font-size: 12px; font-weight: 600; color: var(--muted); margin-top: 1px; }
-  .dots { display: flex; gap: 6px; align-items: center; }
-  .dots i { flex: none; width: 17px; height: 17px; border-radius: 50%; background: var(--ink); }
-  .dots i.n { background: #fff; border: 2.5px solid var(--red); }
-  .dots em { margin-left: 8px; font-style: normal; font-size: 13px; font-weight: 750; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
-  .dots em.bad { color: var(--red-ink); }
-  .dots em.ok { color: var(--green); }
-  .mx-row .to { text-align: center; font-size: 16px; font-weight: 800; color: var(--red); }
-  .mx-foot { margin-top: 6px; display: flex; justify-content: space-between; gap: 16px; padding-top: 10px; border-top: 1px solid #E1E3E6; }
-  .mtiles { margin-top: 16px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
-  .mt { border-radius: 18px; border: 1.5px solid var(--line); padding: 14px 16px; }
-  .mt .mh { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-  .mt .mh b { font-size: 14.5px; font-weight: 750; color: var(--ink); }
-  .mt .mv { margin-top: 8px; display: flex; align-items: baseline; gap: 8px; font-variant-numeric: tabular-nums; }
-  .mt .mv s { text-decoration: none; font-size: 17px; font-weight: 700; color: #A3A6AD; }
-  .mt .mv i { font-style: normal; color: var(--red); font-weight: 800; }
-  .mt .mv strong { font-size: 25px; font-weight: 800; letter-spacing: -.02em; color: var(--ink); }
-  .mt .tr { margin-top: 9px; display: grid; gap: 4px; }
-  /* Дорожка всегда на всю ширину, заливка по --v: ноль выглядит как пустая дорожка */
-  .mt .tr span { display: block; height: 7px; border-radius: 4px; }
-  .mt .tr .w { background: linear-gradient(90deg, #C9CBD0 var(--v), #F0F1F3 var(--v)); }
-  .mt .tr .a { background: linear-gradient(90deg, var(--red) var(--v), #F0F1F3 var(--v)); }
-  .mt small { display: block; margin-top: 8px; font-size: 12px; color: var(--muted); }
-
-  .fixes { flex: 1; display: flex; flex-direction: column; padding: 24px 28px; }
-  .fx { margin-top: 14px; flex: 1; display: flex; flex-direction: column; justify-content: space-between; }
-  .fi { display: grid; grid-template-columns: 34px 1fr; gap: 3px 14px; padding: 14px 0; border-top: 1px solid #ECEDEF; }
-  .fi:first-child { border-top: none; padding-top: 4px; }
-  .fi > i { grid-row: span 2; width: 34px; height: 34px; border-radius: 10px; background: var(--red-soft); color: var(--red); display: grid; place-items: center; font-style: normal; font-size: 14px; font-weight: 800; }
-  .fi b { font-size: 17.5px; line-height: 1.3; font-weight: 750; color: var(--ink); }
-  .fi span { margin-top: 2px; font-size: 15px; line-height: 1.45; color: var(--muted); }
-  .fi code { font: 650 13px/1 ui-monospace, "SF Mono", Menlo, monospace; color: var(--red-ink); background: var(--red-soft); padding: 2px 5px; border-radius: 5px; }
-  .verdict { border-radius: 22px; padding: 20px 24px; }
-  .verdict .k { margin-bottom: 8px; }
-  .verdict p { font-size: 15.5px; line-height: 1.45; color: rgba(255,255,255,.78); }
-  .verdict p b { color: #fff; }
-  .vchips { margin-top: 14px; display: flex; flex-wrap: wrap; gap: 7px; }
-  .vchips span { height: 30px; padding: 0 11px; border-radius: 9px; display: inline-flex; align-items: center; gap: 6px; background: rgba(255,255,255,.08); font-size: 13px; font-weight: 600; color: rgba(255,255,255,.7); white-space: nowrap; }
-  .vchips b { color: #7FD48A; font-weight: 800; font-variant-numeric: tabular-nums; }
-
-  /* ===== 08-09: стиль changelog-карточек, всё под .v2 ===== */
+  /* ===== Оформление серии замеров ===== */
   .slide.v2 {
     --red-soft: #FBD3CF;
     --ink: #1A1A1C;
@@ -215,6 +145,39 @@
   .v2 .vb.agent i u { background: var(--red); }
   .v2 .vb em { font-style: normal; text-align: right; font-size: 14.5px; font-weight: 800; font-variant-numeric: tabular-nums; }
   .v2 .vb.agent em { color: var(--red-ink); }
+
+  /* 10: одинаковая ячейка на каждую новость, штриховка не зависит от цвета версии */
+  .ranking { --hatch: repeating-linear-gradient(135deg, #ECEDEF 0 3px, #B9BCC1 3px 5px); }
+  .ranking .legend .noise-key, .feed-strip i.noise { background: var(--hatch); }
+  .rank-table { width: 100%; margin: 10px 0; border-collapse: collapse; table-layout: fixed; font-variant-numeric: tabular-nums; }
+  .rank-table:last-child { margin-bottom: 0; }
+  .rank-table th, .rank-table td { padding: 6px 14px 6px 0; text-align: left; vertical-align: middle; }
+  .rank-table :is(th, td):last-child { padding-right: 0; text-align: right; }
+  .rank-table thead th { color: var(--muted); font-size: 14px; font-weight: 650; }
+  .rank-table tbody tr { border-top: 1px solid var(--hair); }
+  .rank-table tbody th { font-size: 16px; font-weight: 700; }
+  .rank-table small { display: block; margin-top: 2px; color: var(--muted); font-size: 13.5px; font-weight: 400; }
+  .rank-table .current { color: var(--red-ink); }
+  .feed-strip { display: flex; align-items: center; gap: 3px; color: var(--muted); }
+  .feed-strip i { width: 15px; height: 23px; border-radius: 4px; background: var(--was); }
+  .feed-strip.current i:not(.noise) { background: var(--red); }
+  .feed-strip b { margin-left: 5px; font-size: 15px; }
+  .noise-share { color: var(--muted); font-size: 16px; white-space: nowrap; }
+  .rank-bar { display: grid; grid-template-columns: 1fr 48px; align-items: center; gap: 8px; color: var(--muted); }
+  .rank-bar i { display: block; height: 13px; border-radius: 4px; background: var(--bg); overflow: hidden; }
+  .rank-bar u { display: block; height: 100%; border-radius: inherit; background: var(--was); }
+  .rank-bar.current u { background: var(--red); }
+  .rank-bar b { font-size: 16px; text-align: right; font-variant-numeric: tabular-nums; }
+  .rank-table .delta { font-size: 15px; font-weight: 700; }
+  .rank-rules { margin-top: 12px; flex: 1; display: flex; flex-direction: column; justify-content: space-evenly; list-style: none; }
+  .rank-rules li { display: grid; grid-template-columns: 100px 1fr; gap: 16px; align-items: start; padding: 12px 0; }
+  .rank-rules li + li { border-top: 1px solid var(--hair); }
+  .rank-rules code { padding: 8px 4px; border-radius: 7px; text-align: center; background: var(--red-soft); color: var(--red-ink); }
+  .rank-rules h3 { font-size: 17px; }
+  .rank-rules p { margin-top: 4px; color: var(--muted); font-size: 15.5px; line-height: 1.4; }
+  .rank-average { margin: 16px 0; display: grid; grid-template-columns: 52px 1fr; gap: 12px; align-items: center; font-size: 15px; }
+  .rank-average dt { color: var(--muted); }
+  .rank-average .current { color: var(--red-ink); }
 </style>
 </head>
 <body>
@@ -321,50 +284,56 @@
 </section>
 
 <!-- 10. Ранжирование ленты: ДО (отбор) и ПОСЛЕ (финал) -->
-<section class="slide" data-name="10-bench-ranking">
+<section class="slide v2 ranking" data-name="10-bench-ranking">
   <div class="top"><span class="tag">Замеры · ранжирование</span><span class="num">3 / 3</span></div>
-  <h1>Калибровка весов ленты: шум упал с 54% до 0%</h1>
-  <p class="lead">Воспроизводимый эталон: <b>80 размеченных пар</b>, 5 компаний разных отраслей × 16 разнородных новостей (отраслевые, макро, смежные, ретро, биржевые сводки, лайфстайл), порог ленты 0,16.</p>
+  <h1>После калибровки шум в ленте упал с 54% до 0%</h1>
+  <p class="lead">Сравнили две формулы на <b>80 размеченных парах</b>: одни и те же 16 новостей для 5 компаний. В обеих версиях порог попадания в ленту <b>0,16</b>.</p>
   <span class="corner" data-cat="sales"></span>
-  <div class="body b10">
-    <div class="card rank">
-      <div class="hero">
-        <div>
-          <div class="k">Шум в ленте · FeedNoise</div>
-          <div class="hero-num"><span class="was">54,0%</span><span class="arr">→</span><span class="now">0%</span><span class="pill g">−54,0 п.п.</span></div>
+  <div class="body">
+    <div class="col">
+      <div class="card grow">
+        <div class="head">
+          <h2>Какие новости попали в ленту</h2>
+          <div class="legend"><span><i class="noise-key"></i>шум: новость не по делу</span></div>
         </div>
-        <div class="hero-side">средняя лента: <b>13,2 → 4,6</b> новости<br>главное событие на 1-м месте: <b>100%</b></div>
+        <p class="sub">Один блок = одна новость, прошедшая порог.</p>
+        <table class="rank-table" aria-label="Состав ленты по компаниям">
+          <colgroup><col style="width:19%"><col style="width:42%"><col style="width:22%"><col></colgroup>
+          <thead><tr><th scope="col">Компания</th><th scope="col">Было · отбор</th><th scope="col" class="current">Стало · финал</th><th scope="col">Доля шума</th></tr></thead>
+          <tbody id="rank-matrix"></tbody>
+        </table>
+        <p class="foot">Шум: <b>36 из 66 → 0 из 23</b> новостей. В среднем по компаниям <b>FeedNoise</b> снизился на <b>54 п.п.</b></p>
       </div>
-      <div class="matrix">
-        <div class="mx-row mx-head"><span>Компания</span><span>ДО · отборочная формула</span><span></span><span class="r">ПОСЛЕ · финал</span></div>
-        <div class="mx-body" id="rank-matrix"></div>
-        <div class="mx-foot legend">
-          <span><i class="dot" style="background:var(--ink)"></i>новость по делу</span>
-          <span><i class="dot" style="background:#fff;border:2.5px solid var(--red)"></i>шум: нерелевантная новость в ленте</span>
-          <span>итого: <b style="color:var(--ink);margin-left:4px">36 из 66 → 0 из 23</b></span>
-        </div>
-      </div>
-      <div class="mtiles">
-        <div class="mt"><div class="mh"><b>Precision@5</b><span class="pill g">+16 п.п.</span></div><div class="mv"><s>76%</s><i>→</i><strong>92%</strong></div><div class="tr"><span class="w" style="--v:76%"></span><span class="a" style="--v:92%"></span></div><small>важные в топ-5</small></div>
-        <div class="mt"><div class="mh"><b>Noise@5</b><span class="pill g">−4 п.п.</span></div><div class="mv"><s>4%</s><i>→</i><strong>0%</strong></div><div class="tr"><span class="w" style="--v:4%"></span><span class="a" style="--v:0%"></span></div><small>мусор в топ-5</small></div>
-        <div class="mt"><div class="mh"><b>NDCG@5</b><span class="pill g">+0,015</span></div><div class="mv"><s>0,955</s><i>→</i><strong>0,970</strong></div><div class="tr"><span class="w" style="--v:95.5%"></span><span class="a" style="--v:97%"></span></div><small>порядок в топ-5</small></div>
-        <div class="mt"><div class="mh"><b>Diversity@5</b><span class="pill g">+0,025</span></div><div class="mv"><s>0,710</s><i>→</i><strong>0,736</strong></div><div class="tr"><span class="w" style="--v:71%"></span><span class="a" style="--v:73.6%"></span></div><small>ленты не похожи</small></div>
+
+      <div class="card">
+        <h2>Что изменилось в первых пяти новостях</h2>
+        <table class="rank-table" aria-label="Метрики топ-5">
+          <colgroup><col style="width:30%"><col style="width:27%"><col style="width:27%"><col></colgroup>
+          <thead><tr><th scope="col">Метрика</th><th scope="col">Было</th><th scope="col" class="current">Стало</th><th scope="col">Изменение</th></tr></thead>
+          <tbody id="rank-metrics"></tbody>
+        </table>
       </div>
     </div>
+
     <div class="col">
-      <div class="card fixes">
-        <div class="k">Что починили на данных</div>
-        <div class="fx">
-          <div class="fi"><i>1</i><b>Чужие решения регулятора</b><span>Акциз на напитки больше не лезет в топ топливщику: штраф за чужой сектор до <code>×0,08</code></span></div>
-          <div class="fi"><i>2</i><b>Узкий ОКВЭД важнее отрасли</b><span>Бонус <code>subsector +0,28</code>: зерно и фрахт для зернотрейдера выше картофеля в «Магните»</span></div>
-          <div class="fi"><i>3</i><b>Факторы с убывающим вкладом</b><span>Биржевые сводки не набирают балл числом совпадений, столицы дают мягкий <code>+0,06</code></span></div>
-          <div class="fi"><i>4</i><b>Шкала значимости и ретро</b><span>Значимость в диапазоне <code>0,35–1,85</code>, статистика прошлых лет и чужие страны весят меньше</span></div>
-        </div>
+      <div class="card grow">
+        <h2>Что изменилось в формуле</h2>
+        <ul class="rank-rules">
+          <li><code>×0,08</code><div><h3>Решение для чужой отрасли</h3><p>Акциз на напитки больше не попадает в топ новостей для топливной компании.</p></div></li>
+          <li><code>+0,28</code><div><h3>Совпадение по узкому ОКВЭД</h3><p>Для зернотрейдера зерно и фрахт теперь важнее новости про картофель в «Магните».</p></div></li>
+          <li><code>+0,06</code><div><h3>Регион и общие факторы</h3><p>Упоминание столицы даёт небольшой бонус. Каждое следующее совпадение по факторам весит меньше.</p></div></li>
+          <li><code>0,35–1,85</code><div><h3>Значимость события</h3><p>Расширили шкалу. Статистика прошлых лет и события в других странах без связи с компанией весят меньше.</p></div></li>
+        </ul>
       </div>
-      <div class="card dark verdict">
-        <div class="k">Итог</div>
-        <p>Лента сжалась с <b>13,2 до 4,6</b> новости: остались прямые отраслевые и реальные макрособытия (ЦБ, налоги), мусор в топ-5 сведён к <b>0%</b>.</p>
-        <div class="vchips"><span><b>1,000</b> HitRate@3</span><span><b>1,000</b> MRR</span><span>в обеих версиях</span></div>
+
+      <div class="card">
+        <h2>Лента короче, главное осталось первым</h2>
+        <p class="sub">Сколько из 16 новостей в среднем видит компания.</p>
+        <dl class="rank-average">
+          <dt>Было</dt><dd class="rank-bar"><i><u style="width:82.5%"></u></i><b>13,2</b></dd>
+          <dt class="current">Стало</dt><dd class="rank-bar current"><i><u style="width:28.75%"></u></i><b>4,6</b></dd>
+        </dl>
+        <p class="foot">У каждой из пяти компаний главное событие на первом месте в обеих версиях: <b>HitRate@3 и MRR = 1,000</b>.</p>
       </div>
     </div>
   </div>
@@ -547,29 +516,46 @@
     { name: 'Логистика', sub: 'перевозчик', before: [13, 6], after: [6, 0] },
   ];
 
-  function dotsHtml(total, noise) {
-    const signal = total - noise;
-    const items = [];
-    for (let index = 0; index < signal; index++) {
-      items.push('<i></i>');
-    }
-    for (let index = 0; index < noise; index++) {
-      items.push('<i class="n"></i>');
-    }
-    return items.join('');
+  function feedStrip([total, noise], version) {
+    const relevant = '<i></i>'.repeat(total - noise);
+    const irrelevant = '<i class="noise"></i>'.repeat(noise);
+    return `<div class="feed-strip ${version}" role="img" aria-label="Новостей: ${total}, из них не по делу: ${noise}">${relevant}${irrelevant}<b>${total}</b></div>`;
   }
 
   function drawRank(host) {
     host.innerHTML = RANK.map((row) => {
       const beforeShare = Math.round(row.before[1] / row.before[0] * 100);
       const afterShare = Math.round(row.after[1] / row.after[0] * 100);
-      const afterClass = row.after[1] === 0 ? 'ok' : 'bad';
-      return `<div class="mx-row">
-        <div class="co">${row.name}<small>${row.sub}</small></div>
-        <div class="dots">${dotsHtml(row.before[0], row.before[1])}<em class="bad">${beforeShare}%</em></div>
-        <div class="to">→</div>
-        <div class="dots">${dotsHtml(row.after[0], row.after[1])}<em class="${afterClass}">${afterShare}%</em></div>
-      </div>`;
+      return `<tr>
+        <th scope="row">${row.name}<small>${row.sub}</small></th>
+        <td>${feedStrip(row.before, 'previous')}</td><td>${feedStrip(row.after, 'current')}</td>
+        <td class="noise-share">${beforeShare}% → <b class="current">${afterShare}%</b></td>
+      </tr>`;
+    }).join('');
+  }
+
+  const rankMetrics = [
+    { name: 'Precision@5', hint: 'доля важных новостей', before: 0.76, after: 0.92, percent: true },
+    { name: 'Noise@5', hint: 'доля шума', before: 0.04, after: 0, percent: true },
+    { name: 'NDCG@5', hint: 'порядок по важности', before: 0.9548, after: 0.9700 },
+    { name: 'Diversity@5', hint: 'различие лент компаний', before: 0.7103, after: 0.7357 },
+  ];
+
+  function rankBar(value, label, version) {
+    return `<div class="rank-bar ${version}"><i><u style="width:${value * 100}%"></u></i><b>${label}</b></div>`;
+  }
+
+  function drawRankMetrics(host) {
+    host.innerHTML = rankMetrics.map((metric) => {
+      const format = metric.percent ? (value) => `${Math.round(value * 100)}%` : (value) => comma(value, 3);
+      const delta = metric.after - metric.before;
+      const magnitude = Math.abs(delta);
+      const change = metric.percent ? `${Math.round(magnitude * 100)} п.п.` : comma(magnitude, 3);
+      return `<tr>
+        <th scope="row">${metric.name}<small>${metric.hint}</small></th>
+        <td>${rankBar(metric.before, format(metric.before), 'previous')}</td><td>${rankBar(metric.after, format(metric.after), 'current')}</td>
+        <td class="delta">${delta < 0 ? '−' : '+'}${change}</td>
+      </tr>`;
     }).join('');
   }
 
@@ -580,6 +566,7 @@
   metricTable(document.getElementById('effort'), 'режим', EFFORT_COLUMNS, EFFORT_ROWS);
   drawVs(document.getElementById('vs'));
   drawRank(document.getElementById('rank-matrix'));
+  drawRankMetrics(document.getElementById('rank-metrics'));
 
   // Маскот в углу: та же 3D-модель, что на сайте (синхронный рендер в data URL)
   (function () {

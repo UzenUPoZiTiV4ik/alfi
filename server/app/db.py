@@ -85,7 +85,15 @@ CREATE TABLE IF NOT EXISTS triage (
 );
 CREATE TABLE IF NOT EXISTS demo_feed_picks (
   uid TEXT NOT NULL, role TEXT NOT NULL, ids_json TEXT NOT NULL, prepared TEXT NOT NULL,
-  PRIMARY KEY(uid, role)
+  arrival_floor INTEGER, PRIMARY KEY(uid, role)
+);
+CREATE TABLE IF NOT EXISTS demo_feed_arrivals (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT, news_id TEXT NOT NULL UNIQUE REFERENCES news(id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS demo_feed_cards (
+  seq INTEGER PRIMARY KEY, uid TEXT NOT NULL, role TEXT NOT NULL,
+  news_id TEXT NOT NULL REFERENCES news(id) ON DELETE CASCADE, card_json TEXT NOT NULL,
+  UNIQUE(uid, role, news_id)
 );
 CREATE TABLE IF NOT EXISTS llm_reservations (
   id TEXT PRIMARY KEY, day TEXT NOT NULL, amount REAL NOT NULL,
@@ -221,6 +229,13 @@ def init() -> None:
         if not connection.execute("SELECT 1 FROM schema_migrations WHERE name=?", (migration_v5,)).fetchone():
             _drop_exa_news(connection)
             connection.execute("INSERT INTO schema_migrations(name) VALUES(?)", (migration_v5,))
+
+        if 'arrival_floor' not in {row[1] for row in connection.execute('PRAGMA table_info(demo_feed_picks)')}:
+            connection.execute('ALTER TABLE demo_feed_picks ADD COLUMN arrival_floor INTEGER')
+        # Только новые публичные записи. Исправление текста у старого RSS-материала не является новой публикацией.
+        connection.execute('''CREATE TRIGGER IF NOT EXISTS demo_feed_new_article AFTER INSERT ON news
+                              WHEN coalesce(NEW.user_uid,'')='' BEGIN
+                              INSERT OR IGNORE INTO demo_feed_arrivals(news_id) VALUES(NEW.id); END''')
 
 
 def _drop_exa_news(connection) -> None:

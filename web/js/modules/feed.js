@@ -268,7 +268,7 @@ let searchTimer;
 let failures = 0;
 let statusKey = '';
 const statusSignature = status => JSON.stringify([status.triage_running,
-  status.ingest_running, status.ingest?.finished, status.ingest?.new, status.ingest?.sources]);
+  status.ingest_running, status.ingest?.finished, status.ingest?.new, status.ingest?.sources, status.demo_published]);
 
 function resetFeed() {
   requestId++;
@@ -341,7 +341,7 @@ async function loadFeed(quiet = false, { force = false, append = false } = {}) {
   const sameQuery = S.feed && S.loadedQuery === S.q;
   const pages = append && sameQuery ? [...S.pages] : [];
   const feedbackRevision = S.feedbackRevision;
-  const count = sameQuery && !append ? S.pages.length : 1;
+  let count = sameQuery && !append ? S.pages.length : 1;
   $('#fMore').disabled = true;
   try {
     for (let i = 0; i < count; i++) {
@@ -351,6 +351,7 @@ async function loadFeed(quiet = false, { force = false, append = false } = {}) {
       const page = await fetchPage(offset, force, gen);
       if (gen !== S.sessionGen || id !== requestId) return;
       pages.push(page);
+      if (!append && !S.q && page.accumulating && i === 0 && page.has_more) count = Math.max(count, 2);
     }
     if (feedbackRevision !== S.feedbackRevision) return loadFeed(true, { force: true, append });
     failures = 0;
@@ -422,6 +423,13 @@ $('#aCards').addEventListener('click', event => {
   if (event.target.closest('[data-retry]')) loadFeed();
 });
 $('#fMore').addEventListener('click', () => loadFeed(false, { append: true }));
+if ('IntersectionObserver' in window) {
+  new IntersectionObserver(([entry]) => {
+    if (entry.isIntersecting && S.feed?.accumulating && S.feed.has_more && !$('#fMore').disabled) {
+      loadFeed(true, { append: true });
+    }
+  }, { rootMargin: '240px' }).observe($('#fMore'));
+}
 $('#aFeedQ').addEventListener('input', event => {
   S.q = event.target.value.trim();
   writeFilters();

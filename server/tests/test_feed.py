@@ -316,3 +316,19 @@ def test_due_date_sources():
     assert ranking.due_for({"due_date": "2035-01-01"}, None, None, 1, today)["due_source"] == "rule"
     assert ranking.TriageItem.model_validate({"i": 1, "headline": "x", "why": "y", "kind": "risk", "urgency": 2,
                                               "relevant": True, "due_date": "2026-13-40"}).due_date is None
+
+
+@pytest.mark.parametrize('offset,expected_source', [(-1, 'news'), (1500, 'news'), (1, 'news'), (3, 'ai')])
+def test_existing_insight_cannot_replace_current_card_deadline_with_expired_date(article, offset, expected_source):
+    today = ranking.now().date()
+    current = (today + timedelta(days=1)).isoformat()
+    insight_day = (today + timedelta(days=offset)).isoformat()
+    news_id = article('due', extract={'effective_date': current})
+    insight = {'deadline': {'date': insight_day, 'text': 'Пояснение даты из разбора'}}
+    db.ex('INSERT INTO insights(key,news_id,result_json) VALUES(?,?,?)', ('AAA|cfo', news_id, db.j(insight)))
+    item, = ranking.feed('AAA', 'cfo', triage_on=False)['items']
+    valid = 0 <= offset <= ranking.DUE_MAX_DAYS
+    assert item['has_insight']
+    assert item['due_date'] == (insight_day if valid else current)
+    assert item['due_note'] == (insight['deadline']['text'] if valid else '')
+    assert item['due_source'] == expected_source

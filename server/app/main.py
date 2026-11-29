@@ -20,7 +20,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import agent, config, db, digest, feedback as feedback_svc, gate, ingest, kb, llm, metrics, middleware, news, profile, ranking, sandbox, search, security
+from . import agent, config, db, demo_feed, digest, feedback as feedback_svc, gate, ingest, kb, llm, metrics, middleware, news, profile, ranking, sandbox, search, security
 from .taxonomy import FACTORS, ROLES, SECTORS, TOPICS
 
 
@@ -274,6 +274,7 @@ def home_deadlines(request: Request):
 def feed_status(s: Session = Depends(session)):
     return {"triage_running": ranking.triage_running(s.uid, s.role),
             "ingest_running": news.ingest_running(), "ingest_interval_min": config.INGEST_INTERVAL_MIN,
+            "demo_published": demo_feed.publication(s.uid, s.role) if config.DEMO_MODE else None,
             "ingest": db.last_ingest_summary()}
 
 

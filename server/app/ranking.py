@@ -11,13 +11,14 @@ import logging
 import re
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 from functools import lru_cache
 from typing import Literal
 
 from pydantic import BaseModel, Field, ValidationError, field_validator, model_validator
 
-from . import config, dates, db, deadlines, feedback, kb, llm, news, nlp, profile, search
+from . import config, dates, db, deadlines, demo_feed, feedback, kb, llm, news, nlp, profile, search
 from .security import can_access_kb_doc, wrap_untrusted
 from .taxonomy import (
     AREAS, BROAD_MACRO_FACTORS, EVENT_TYPE_WEIGHT, FACTOR_AREAS, FACTORS, FOREIGN_MARKERS,
@@ -261,7 +262,7 @@ def event_sectors(article: dict) -> list[str]:
     return []
 
 
-def score(n: dict, p: dict, role: str, w: dict[str, float]) -> dict | None:
+def score(n: dict, p: dict, role: str, w: dict[str, float], *, as_of: datetime | None = None) -> dict | None:
     secs, facs, ext = _news_signals(n)
     if ext and ext.get("business") is False and not n.get("user_uid"):
         return None
@@ -359,7 +360,7 @@ def score(n: dict, p: dict, role: str, w: dict[str, float]) -> dict | None:
     if p["sector"] != "finance" and count_hits(title, MARKET_DIGEST_WORDS) > 0 and mat <= 4:
         scope_mult *= 0.50
 
-    ref_now = now()
+    ref_now = as_of or now()
     if _is_retro_title(title, ref_now.year) and ev_type not in ("решение регулятора", "закон") and mat <= 3:
         scope_mult *= 0.78
 
@@ -511,15 +512,20 @@ def _feed_sort_key(it: dict) -> tuple:
 
 
 # ---------- Лента ----------
-def _select(uid: str, role: str, p: dict, pool: list[dict], states: dict, size: int, browse: bool) -> tuple[list, float]:
+def _select(uid: str, role: str, p: dict, pool: list[dict], states: dict, size: int, browse: bool,
+            *, ready_only: bool = False) -> tuple[list, float]:
     w = prefs(uid, role)
     key = pkey(uid, role)
     tri = {r["news_id"]: db.unj(r["data_json"], {}) for r in db.q("SELECT news_id, data_json FROM triage WHERE key=?", (key,))}
     scored = []
+    as_of = now()
     for n in pool:
         if states.get(n["id"]) == "not_relevant":
             continue
-        s = score(n, p, role, w)
+        # RSS может обновить текст и сбросить оценку уже после публикации подборки.
+        if ready_only and not n['user_uid'] and not _demo_card_ready(tri.get(n['id'])):
+            continue
+        s = score(n, p, role, w, as_of=as_of)
         if s and (s["score"] >= config.FEED_THRESHOLD or n["user_uid"]):
             scored.append((n, s))
 
@@ -537,7 +543,7 @@ def _select(uid: str, role: str, p: dict, pool: list[dict], states: dict, size: 
                 tier = 2
             else:
                 tier = 1
-        return (-tier, -s["score"])
+        return (-tier, -s["score"], n['id'])
 
     scored.sort(key=_cand_key)
     best = max((s["score"] for _, s in scored), default=1.0) or 1.0
@@ -564,27 +570,110 @@ def _select(uid: str, role: str, p: dict, pool: list[dict], states: dict, size: 
     return items, best
 
 
+def _demo_card_ready(raw: dict | None) -> bool:
+    item = validated(TriageItem, raw)
+    if not item or not item['relevant'] or not item['impact'] or not item['due_date']:
+        return False
+    today = now().date()
+    due = date.fromisoformat(item['due_date'])
+    return today <= due <= today + timedelta(days=DUE_MAX_DAYS) and {'bank_ref_id', 'bank_note'} <= raw.keys()
+
+
+def _demo_ids(uid: str, role: str, company: dict, public: list[dict], prewarm: bool, paused: threading.Event) -> list[str]:
+    states = feedback.get_states(uid, role)
+    selected, _ = _select(uid, role, company, public, states, config.FEED_SIZE, False)
+    if not prewarm:
+        return [article['id'] for article, _, _ in selected]
+
+    attempted = set()
+    for attempt in range(2):
+        missing = [article['id'] for article, _, raw in selected if not _demo_card_ready(raw)]
+        for start in range(0, len(missing), TRIAGE_BATCH_SIZE):
+            if paused.is_set():
+                break
+            batch = missing[start:start + TRIAGE_BATCH_SIZE]
+            attempted.update(batch)
+            try:
+                triage(uid, role, batch, background=True)
+            except (llm.BudgetExceeded, llm.LLMError) as exc:
+                paused.set()
+                logging.getLogger(__name__).warning('Фоновая разметка приостановлена: %s', type(exc).__name__)
+                break
+            except ValueError as exc:
+                logging.getLogger(__name__).warning('Демо-карточки %s/%s: %s', uid, role, type(exc).__name__)
+                break
+
+        records = db.q('SELECT news_id, data_json FROM triage WHERE key=?', (pkey(uid, role),))
+        ready = {row['news_id'] for row in records if _demo_card_ready(db.unj(row['data_json']))}
+        ready_pool = [article for article in public if article['id'] in ready]
+        cards, _ = _select(uid, role, company, ready_pool, states, config.FEED_SIZE, False)
+        ids = [article['id'] for article, _, _ in cards]
+        if attempt or not missing or paused.is_set() or len(ids) >= min(6, config.FEED_SIZE):
+            break
+
+        # Если отсеяна почти вся первая страница, один раз пробуем следующих кандидатов.
+        remaining = [article for article in public if article['id'] not in attempted or article['id'] in ready]
+        selected, _ = _select(uid, role, company, remaining, states, config.FEED_SIZE, False)
+    return ids
+
+
 def prepare_demo_picks() -> None:
-    """Публикуем все подборки вместе. До commit читатели видят предыдущий комплект."""
+    """Готовим только карточки списка входа. Старые публикации не проходят отбор повторно."""
     cases = profile.demo_cases()
+    ceiling = db.q1('SELECT coalesce(max(seq),0) AS n FROM demo_feed_arrivals')['n']
     public = candidates(None) if cases else []
-    prepared = now().isoformat()
-    rows = []
-    for company in cases:
-        uid = company["uid"]
-        company_profile = profile.build(uid)
-        for role in ROLES:
-            selected, _ = _select(uid, role, company_profile, public, feedback.get_states(uid, role), config.FEED_SIZE, False)
-            if selected:
-                ids = [article["id"] for article, _, _ in selected]
-                rows.append((uid, role, db.j(ids), prepared))
-    with db.transaction() as connection:
-        connection.execute("DELETE FROM demo_feed_picks")
-        connection.executemany("INSERT INTO demo_feed_picks(uid,role,ids_json,prepared) VALUES(?,?,?,?)", rows)
-        connection.execute("UPDATE content_revision SET feed=feed+1 WHERE id=1")
+    jobs = [(company['uid'], role, profile.build(company['uid'])) for company in cases for role in ROLES]
+    paused = threading.Event()
+    if not config.DEMO_PREWARM_CARDS:
+        rows = []
+        stamp = now().isoformat()
+        for uid, role, company in jobs:
+            ids = _demo_ids(uid, role, company, public, False, paused)
+            if ids:
+                rows.append((uid, role, db.j(ids), stamp))
+        with db.transaction() as connection:
+            connection.execute('DELETE FROM demo_feed_picks WHERE arrival_floor IS NULL')
+            connection.executemany('INSERT OR IGNORE INTO demo_feed_picks(uid,role,ids_json,prepared) VALUES(?,?,?,?)', rows)
+            connection.execute('UPDATE content_revision SET feed=feed+1 WHERE id=1')
+        return
+
+    snapshots = {(row['uid'], row['role']): row for row in db.q('SELECT * FROM demo_feed_picks')}
+    arrivals = {row['news_id']: row['seq'] for row in db.q('''SELECT seq,news_id FROM demo_feed_arrivals WHERE seq<=?
+                 AND news_id IN (SELECT value FROM json_each(?))''', (ceiling, db.j([item['id'] for item in public])))}
+    if not config.LLM_API_KEY:
+        paused.set()
+
+    def prepare(job):
+        uid, role, company = job
+        snapshot = snapshots.get((uid, role))
+        known = set(db.unj(snapshot['ids_json'], [])) if snapshot else set()
+        floor = snapshot['arrival_floor'] if snapshot else None
+        states = feedback.get_states(uid, role)
+        if floor is None and known:
+            # Переносим именно текущую подборку, не набираем другую из всей базы при обновлении приложения.
+            pool = [article for article in public if article['id'] in known]
+            floor = ceiling
+        else:
+            if floor is None:
+                pool = public
+                floor = ceiling
+            else:
+                pool = [article for article in public if arrivals.get(article['id'], 0) > floor and article['id'] not in known]
+            if not pool:
+                return uid, role, floor, []
+            new_ids = set(_demo_ids(uid, role, company, pool, True, paused))
+            pool = [article for article in pool if article['id'] in new_ids]
+        selected, best = _select(uid, role, company, pool, states, config.FEED_SIZE, True, ready_only=True)
+        batch = _ranked_cards(uid, role, company, selected, best, states) if selected else []
+        return uid, role, floor, batch
+
+    workers = min(3, max(1, llm.LLM_MAX_CONCURRENCY - 1))
+    with ThreadPoolExecutor(max_workers=workers, thread_name_prefix='demo-cards') as pool:
+        results = list(pool.map(prepare, jobs))
+    demo_feed.publish(results, now().isoformat(), _feed_sort_key)
 
 
-def _feed_pool(uid: str, role: str, use_picks: bool) -> list[dict]:
+def _feed_pool(uid: str, role: str, use_picks: bool) -> tuple[list[dict], bool]:
     picks = None
     if use_picks:
         row = db.q1("SELECT ids_json FROM demo_feed_picks WHERE uid=? AND role=? AND prepared>=?",
@@ -594,7 +683,8 @@ def _feed_pool(uid: str, role: str, use_picks: bool) -> list[dict]:
     pool = candidates(uid, picks=picks)
     if picks and not any(not article["user_uid"] for article in pool):
         pool = candidates(uid)  # отобранные события уже устарели или сменился представитель кластера
-    return pool
+    ready_only = bool(picks and config.DEMO_PREWARM_CARDS and config.LLM_API_KEY)
+    return pool, ready_only
 
 
 def _action_urgency(triage: dict, score_data: dict) -> int:
@@ -656,23 +746,61 @@ def feed(uid: str, role: str, limit: int | None = None, triage_on: bool = True, 
     p = profile.build(uid)
     if not p:
         raise KeyError(uid)
-    pool = _feed_pool(uid, role, use_picks)
+    accumulated = use_picks and demo_feed.publication(uid, role) is not None
+    if accumulated:
+        # Общие карточки уже опубликованы; свежие личные новости живут только в ленте владельца.
+        pool, ready_only = candidates(uid, picks=[]), False
+    else:
+        pool, ready_only = _feed_pool(uid, role, use_picks)
     states = feedback.get_states(uid, role)
     size = limit or config.FEED_SIZE
-    selected, best = _select(uid, role, p, pool, states, size, browse)
+    selected, best = _select(uid, role, p, pool, states, size, browse, ready_only=ready_only)
+    if ready_only and not any(not article['user_uid'] for article, _, _ in selected):
+        # Если вся подборка устарела, ищем другие уже готовые карточки этой же роли.
+        records = db.q('SELECT news_id, data_json FROM triage WHERE key=?', (pkey(uid, role),))
+        ready_ids = [row['news_id'] for row in records if _demo_card_ready(db.unj(row['data_json']))]
+        pool = candidates(uid, picks=ready_ids)
+        selected, best = _select(uid, role, p, pool, states, size, browse, ready_only=True)
     pending = _pending_triage(selected)
     if triage_on and pending and config.LLM_API_KEY:
         budget = llm.budget_state()
         if budget['spent_rub'] + budget['reserved_rub'] < config.BUDGET_HARD_RUB:
             first_batch = start_triage(uid, role, pending[:24])
             if first_batch and _pending_triage(selected[:TRIAGE_BATCH_SIZE]) and first_batch.wait(TRIAGE_WAIT_SECONDS):
-                selected, best = _select(uid, role, p, pool, states, size, browse)
+                selected, best = _select(uid, role, p, pool, states, size, browse, ready_only=ready_only)
                 remaining = _pending_triage(selected)
                 # После отсева в начало списка могли попасть новые кандидаты.
                 extra = [nid for nid in remaining if nid not in pending[:24]]
                 if extra:
                     start_triage(uid, role, extra[:24])
                 pending = remaining
+    items = _ranked_cards(uid, role, p, selected, best, states) if selected else []
+    if accumulated:
+        published = [item for item in demo_feed.cards(uid, role) if states.get(item['id']) != 'not_relevant']
+        insights = _current_insights(uid, role, [item['id'] for item in published])
+        generation = search.generation()
+        for item in published:
+            item['feedback_state'] = states.get(item['id'], 'neutral')
+            doc = insights.get(item['id'])
+            item['has_insight'] = bool(doc)
+            item['insight_readiness'] = (doc.get('readiness') or 'ready') if doc else None
+            item['due_days'] = (date.fromisoformat(item['due_date']) - t0.date()).days
+            if item['effective_date']:
+                item['days'] = (date.fromisoformat(item['effective_date']) - t0.date()).days
+            # Позиция банка может стать недоступной после публикации карточки.
+            item['bank_refs'] = [ref for ref in item['bank_refs'] if
+                                 (chunk := _card_chunk(generation, uid, role, ref['id'])) and
+                                 chunk['text'] == ref['text'] and chunk['quote'] == ref['quote']]
+        items = sorted(published + items, key=_feed_sort_key)
+    st = corpus_stats(uid)
+    st['picked'] = len(items)
+    return {'items': items, 'stats': st, 'triage_pending': bool(pending), 'accumulating': bool(accumulated),
+            'ms': int((now() - t0).total_seconds() * 1000), 'role': role, 'uid': uid}
+
+
+def _current_insights(uid: str, role: str, news_ids: list[str]) -> dict:
+    if not news_ids:
+        return {}
     from .agent import clarification_hash
 
     ins_rows = db.q('''SELECT i.news_id, i.readiness, i.result_json, i.clarification_hash,
@@ -680,14 +808,19 @@ def feed(uid: str, role: str, limit: int | None = None, triage_on: bool = True, 
                      FROM insights i JOIN news n ON n.id=i.news_id WHERE i.key=?
                      AND i.news_id IN (SELECT value FROM json_each(?))
                      AND (coalesce(i.content_hash,'')='' OR coalesce(n.content_hash,'')='' OR i.content_hash=n.content_hash)''',
-                    (uid, role, pkey(uid, role), db.j([n['id'] for n, _, _ in selected])))
+                    (uid, role, pkey(uid, role), db.j(news_ids)))
     ins_map = {}
     for row in ins_rows:
         current_hash = clarification_hash(uid, role, row['news_id']) if row['has_clars'] else ''
         if current_hash == (row['clarification_hash'] or ''):
             ins_map[row['news_id']] = db.unj(row['result_json'], {})
+    return ins_map
+
+
+def _ranked_cards(uid, role, company, selected, best, states) -> list[dict]:
+    ins_map = _current_insights(uid, role, [article['id'] for article, _, _ in selected])
     generation = search.generation()
-    items = [card(n, s, p, best, tri, ins_map.get(n["id"]), role, generation) for n, s, tri in selected]
+    items = [card(n, s, company, best, tri, ins_map.get(n["id"]), role, generation) for n, s, tri in selected]
     for it in items:
         it["feedback_state"] = states.get(it["id"], "neutral")
     # триаж и реальные сроки уточняют значимость: «не касается» вниз, срочные риски и важные события с близким сроком вверх
@@ -713,10 +846,7 @@ def feed(uid: str, role: str, limit: int | None = None, triage_on: bool = True, 
     top = max((it["score"] for it in items), default=1.0) or 1.0
     for it in items:
         it["relevance"] = _relevance_pct(it["score"], top)
-    st = corpus_stats(uid)
-    st["picked"] = len(items)
-    return {"items": items, "stats": st, "triage_pending": bool(pending), "ms": int((now() - t0).total_seconds() * 1000),
-            "role": role, "uid": uid}
+    return items
 
 
 def _pending_triage(selected: list) -> list[str]:
@@ -790,12 +920,13 @@ def card(n: dict, s: dict, p: dict, best: float, t: dict | None, insight_readine
     if not areas:
         areas = areas_for(s["factors"], p, s["reasons"])
     eff = (t or {}).get("effective_date") or ext.get("effective_date") or None
-    days = (date.fromisoformat(eff) - now().date()).days if eff else None
+    today = now().date()
+    days = (date.fromisoformat(eff) - today).days if eff else None
     deadline_label = (t or {}).get("deadline_label") or ext.get("deadline_label") or ""
     has_insight = bool(insight_readiness)
     readiness = insight_readiness if isinstance(insight_readiness, str) else ("ready" if insight_readiness else None)
     urgency = _action_urgency(t, s)
-    due = due_for(t, eff, n.get("published"), urgency, now().date())
+    due = due_for(t, eff, n.get("published"), urgency, today)
     impact = (t or {}).get('impact') or ''
     if isinstance(insight_readiness, dict) and insight_readiness:
         doc = insight_readiness
@@ -807,10 +938,12 @@ def card(n: dict, s: dict, p: dict, best: float, t: dict | None, insight_readine
         deadline = doc.get('deadline') or {}
         if isinstance(deadline, dict):
             day = dates.normalize_effective_date(deadline.get('date'))
-            if day:
-                due.update(due_date=day, due_days=(date.fromisoformat(day) - now().date()).days, due_source='ai')
-            if deadline.get('text'):
-                due['due_note'] = deadline['text']
+            offset = (date.fromisoformat(day) - today).days if day else None
+            if offset is not None and 0 <= offset <= DUE_MAX_DAYS:
+                same_day = day == due['due_date']
+                source = 'news' if same_day and due['due_source'] == 'news' else 'ai'
+                note = deadline.get('text') or (due['due_note'] if same_day else '')
+                due.update(due_date=day, due_days=offset, due_source=source, due_note=note)
     lead = ext.get("summary") or (n.get("text") or "")[:240]
     icon = (t or {}).get("icon") or icon_for(n["title"], lead, main)
     return {
@@ -930,7 +1063,7 @@ def _triage_snippet(r: dict) -> str:
     return joined
 
 
-def triage(uid: str, role: str, ids: list[str]) -> int:
+def triage(uid: str, role: str, ids: list[str], *, background: bool = False) -> int:
     p = profile.build(uid)
     rows = [news.get(i, uid=uid) for i in ids]
     rows = [r for r in rows if r]
@@ -955,7 +1088,8 @@ def triage(uid: str, role: str, ids: list[str]) -> int:
     sysm = TRIAGE_PROMPT.format(role=rl["label"], focus=rl["focus"], today=now().strftime("%Y-%m-%d"), profile=profile.brief(p, 5),
                                 hints=profile.calc_hints(p), areas=", ".join(f"{k} ({v})" for k, v in AREAS.items()), icons=", ".join(icon_choices))
     data, _ = llm.chat_json([{"role": "system", "content": sysm}, {"role": "user", "content": wrap_untrusted(body)}],
-                            role="agent", purpose="triage", max_tokens=7500, temperature=0.2)
+                            role="agent", purpose="demo_triage" if background else "triage", max_tokens=7500, temperature=0.2,
+                            deep=background)  # Фоновая разметка подчиняется мягкому порогу бюджета; это не разбор.
     key = pkey(uid, role)
     n = 0
     entries = data.get("items") if isinstance(data, dict) else None

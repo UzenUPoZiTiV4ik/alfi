@@ -294,7 +294,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--out', type=Path, required=True)
     parser.add_argument('--models', default=','.join(MODELS), help='Через запятую: ' + ','.join(MODELS))
-    parser.add_argument('--prompt', choices=('compact', 'grounded'), default='grounded', help='Отдельный --out для каждого промпта')
+    parser.add_argument('--prompt', choices=('compact', 'grounded', 'v3'), default='v3', help='Отдельный --out для каждого промпта')
     parser.add_argument('--effort', choices=('off', 'low'), default='off')
     parser.add_argument('--limit', type=int, default=6)
     parser.add_argument('--jobs', choices=(1, 2, 3, 4), type=int, default=2)
@@ -312,8 +312,8 @@ def main():
     lock = Path(tempfile.gettempdir()) / ('alfi-bench-' + digest_text(str(args.out.resolve()))[:24] + '.lock')
     with lock.open('a') as file:
         fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        prompt = agent.GROUNDED_SYNTH_PROMPT if args.prompt == 'grounded' else agent.COMPACT_SYNTH_PROMPT
-        with patch.object(agent, 'SYNTH_PROMPT', prompt):
+        prompts = {'compact': agent.COMPACT_SYNTH_PROMPT, 'grounded': agent.GROUNDED_SYNTH_PROMPT, 'v3': agent.V3_SYNTH_PROMPT}
+        with patch.object(agent, 'SYNTH_PROMPT', prompts[args.prompt]):
             run_protocol(args)
 
 

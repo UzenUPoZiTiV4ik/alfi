@@ -99,6 +99,9 @@ function afterDoc(id, version, kind = 'news') {
   const saved = readEdit(id);
   if (!saved || saved.version !== docVersion) return;
   doc.innerHTML = saved.html;
+  if (kind === 'news') {
+    for (const hidden of doc.querySelectorAll('#b-checks, .b-clar-row')) hidden.remove();
+  }
   if (!insBody.querySelector('[data-edited]')) doc.insertAdjacentHTML('afterbegin', editedNote());
 }
 

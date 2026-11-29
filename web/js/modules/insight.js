@@ -154,30 +154,13 @@ const obj = (x) => (x && typeof x === 'object' ? x : { text: txt(x) });
 const URG_ORDER = ['now', 'week', 'month', 'quarter'];
 const urgRank = (u) => { const i = URG_ORDER.indexOf(u); return i < 0 ? URG_ORDER.length : i; };
 const madeAt = (iso) => { const d = new Date(iso); return isNaN(d) ? '' : new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Moscow' }).format(d); };
-const RULE_T = {
-  refs_exist: 'Все ссылки ведут на найденные материалы', items_sourced: 'У рисков, возможностей и шагов есть источник',
-  bank_attribution: 'Позиция банка взята только из материалов банка', bank_used: 'Найденная аналитика банка учтена',
-  features: 'Учтены данные о компании', channels: 'Разобрано несколько путей влияния',
-  numbers: 'Цифры сверены с источниками', not_retelling: 'Выводы, а не пересказ новости', has_action: 'Есть конкретный шаг',
-  opportunity_conditions: 'У возможностей указаны условия реализации', user_clarifications_used: 'Учтены уточнения пользователя'
-};
-// Что не прошло проверку - по-человечески, без счётчика правил
-const RULE_FAIL = {
-  refs_exist: 'часть ссылок не удалось открыть', items_sourced: 'не у всех пунктов указан источник',
-  bank_attribution: 'не все пункты позиции банка взяты из его материалов', bank_used: 'не вся найденная аналитика банка учтена',
-  features: 'данные о компании учтены не полностью', channels: 'разобран только один путь влияния',
-  numbers: 'для части цифр не нашли источник', not_retelling: 'часть выводов близка к пересказу новости', has_action: 'конкретного шага нет',
-  opportunity_conditions: 'не для всех возможностей указаны условия реализации', user_clarifications_used: 'не все уточнения пользователя учтены в тексте'
-};
 
 function docHTML(r, checking = false) {
   SRC = r.sources || {};
   const w = r.what_happened || {}, bv = r.bank_view || {}, it = byId(insId);
-  const rules = arr(r.rules);
   const [facts, pts] = [w.facts, bv.points].map((x) => arr(x).map(obj));
   const acts = arr(r.actions).map(obj).sort((a, b) => urgRank(a.urgency) - urgRank(b.urgency));
   const made = madeAt((r.meta || {}).created);
-  const clars = arr(r.clarifications).map(obj);
   const streaming = r.streaming === true;
   const impact = impactOf(r, streaming ? null : it);
   const deadline = deadlineOf(r, streaming ? null : it);
@@ -185,7 +168,7 @@ function docHTML(r, checking = false) {
   const citedIds = ids.filter((id) => SRC[id] && SRC[id].cited !== false);
   const extraIds = ids.filter((id) => SRC[id] && SRC[id].cited === false);
   const lead = txt(r.why_it_matters), src = it && safeUrl(it.url);
-  const quiet = !impact && !acts.length, bankEmpty = !bv.summary && !pts.length, failed = rules.filter((x) => !x.ok);
+  const quiet = !impact && !acts.length, bankEmpty = !bv.summary && !pts.length;
   const isChecking = checking || r.preliminary || r.readiness === 'checking';
   const disclaimer = r.disclaimer || 'Выводы сформированы AI Альфи на основе новостей и данных компании и не являются официальной позицией Альфа-Банка.';
   const sign = (im) => (SIGN[im] ? `<i class="b-sign ${SIGN[im][0]}" aria-hidden="true">${SIGN[im][1]}</i>` : '');
@@ -343,23 +326,8 @@ function docHTML(r, checking = false) {
   }).join('');
 
   const sources = renderSrcGroup(citedIds) + (extraIds.length ? `<div class="b-srcextra"><p class="b-sub-ext">Дополнительные проверенные источники</p>${renderSrcGroup(extraIds)}</div>` : '');
-  const rows = [
-    row('b-src', 'Источники', ids.length, sources),
-    row('b-checks', 'Проверка разбора', '', !isChecking && rules.length && (failed.length
-      ? `<p class="b-text">Отмечено при автопроверке:</p><ul class="b-checks">${failed.map((x) => `<li class="is-no"><i aria-hidden="true">!</i><span>${cap(esc(RULE_FAIL[x.id] || RULE_T[x.id] || x.name))}</span></li>`).join('')}</ul>`
-      : '<p class="b-text">Ссылки, цифры, условия и позиция банка сверены с источниками.</p>'))
-  ].join('');
-
-  // Уточнение свёрнуто: нужно редко, а разбор должен читаться сразу
-  const clarifyBox = isChecking ? '' : `<details class="b-row b-part b-clar-row"${clars.length ? ' open' : ''}><summary><span>Уточнить контекст компании</span>${clars.length ? `<span class="b-row__n">${clars.length}</span>` : ''}</summary><form class="b-clar" data-clar-form>
-      ${clars.length ? `<ul class="b-clar__list">${clars.map((c) => `<li>${esc(c.text)}</li>`).join('')}</ul>` : ''}
-      <div class="b-clar__row">
-        <input type="text" class="a-input" name="clar" maxlength="600" placeholder="Например: у нас 80% долга по фиксированной ставке или нет отгрузок через Новороссийск">
-        <button class="btn btn--secondary" type="submit">Учесть и обновить</button>
-      </div>
-    </form></details>`;
-
-  const details = !streaming && (rows || clarifyBox) ? sec('details', '', `<div class="b-rows">${rows}${clarifyBox}</div>`) : '';
+  const sourceRow = row('b-src', 'Источники', ids.length, sources);
+  const details = !streaming && sourceRow ? sec('details', '', `<div class="b-rows">${sourceRow}</div>`) : '';
   return `<article class="b-doc${streaming ? ' is-streaming' : ''}">${cover}${keys}${act}${bank}${story}${details}</article>`;
 }
 function showDoc(id, animate, fromDraft = false, overrideDoc = null) {
@@ -627,26 +595,6 @@ ins.addEventListener('close', () => {
 });
 ins.addEventListener('cancel', (e) => { if (!rPop.hidden) { e.preventDefault(); hidePop(); } });
 insBody.addEventListener('scroll', hidePop, { passive: true });
-ins.addEventListener('submit', async (e) => {
-  const form = e.target.closest('[data-clar-form]');
-  if (!form || !insId) return;
-  e.preventDefault();
-  const input = form.querySelector('input[name="clar"]'), btn = form.querySelector('button[type="submit"]');
-  const text = (input && input.value || '').trim();
-  if (text.length < 5) { toast('Напишите уточнение хотя бы из 5 символов'); return; }
-  const gen = S.sessionGen, id = insId;
-  if (btn) btn.disabled = true;
-  try {
-    await API.post(`/api/insight/${encodeURIComponent(id)}/clarify`, { text });
-    if (gen !== S.sessionGen) return;
-    toast('Уточнение сохранено, обновляем разбор');
-    openInsight(id, true);
-  } catch (err) {
-    if (gen === S.sessionGen) toast(err.message);
-  } finally {
-    if (btn) btn.disabled = false;
-  }
-});
 ins.addEventListener('click', async (e) => {
   let t;
   if ((t = e.target.closest('[data-pop]'))) { if (rPop.dataset.for === t.dataset.pop) hidePop(); else showPop(t, t.dataset.pop); return; }

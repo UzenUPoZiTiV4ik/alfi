@@ -7,7 +7,7 @@
           background:#151517; box-shadow:0 40px 120px -40px rgba(0,0,0,.9); }
   .art { position:relative; min-height:420px; display:grid; place-items:end center; padding:28px;
          background:radial-gradient(120% 90% at 30% 10%, #FF5A4A 0%, #EF3124 28%, #8E1509 62%, #2A0A06 100%); }
-  .art img { width:min(320px, 78%); filter:drop-shadow(0 24px 40px rgba(0,0,0,.45)); }
+  .art img { width:min(320px, 78%); height:auto; filter:drop-shadow(0 24px 40px rgba(0,0,0,.45)); }
   .art .k { position:absolute; left:28px; top:24px; font-size:13px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; color:rgba(255,255,255,.72); }
   .form { padding:52px 48px; display:flex; flex-direction:column; justify-content:center; }
   .brand { display:flex; align-items:center; gap:12px; font-weight:700; font-size:17px; }

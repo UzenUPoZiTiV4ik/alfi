@@ -9,7 +9,8 @@
   <link rel="stylesheet" href="css/base.css?v=1.4.1">
   <link rel="stylesheet" href="css/shell.css?v=1.6.0">
   <link rel="stylesheet" href="css/alfi.css?v=1.6.1">
-  <link rel="stylesheet" href="css/alfi-live.css?v=1.6.1">
+  <link rel="stylesheet" href="css/alfi-live.css?v=1.7.0">
+  <link rel="stylesheet" href="css/alfi-tour.css?v=1.0.0">
   <script defer src="js/mascot.js?v=1.4.0"></script>
   <script defer src="js/mascot-reference.js?v=1.4.0"></script>
   <!-- blocking="render": Chrome не показывает страницу, пока лента не нарисована, поэтому вместо каркаса сразу видны карточки -->
@@ -32,6 +33,7 @@
   <link rel="modulepreload" href="js/modules/chats.js">
   <link rel="modulepreload" href="js/modules/url.js">
   <link rel="modulepreload" href="js/modules/summary.js">
+  <link rel="modulepreload" href="js/modules/tour.js">
   <link rel="modulepreload" href="js/modules/insight.js">
   <link rel="modulepreload" href="js/modules/insight-side.js">
   <link rel="modulepreload" href="js/modules/insight-desk.js">
@@ -221,20 +223,9 @@
     </form>
   </dialog>
 
-  <!-- Как работает Альфи: пошаговая анимация от новостей до разбора -->
+  <!-- Как работает: знакомство с Альфи, дальше гид по настоящему интерфейсу (js/modules/tour.js) -->
   <dialog class="x-modal x-how" id="aHow" aria-labelledby="aHowTitle" tabindex="-1" autofocus>
-    <div class="h-in">
-      <div class="h-top">
-        <div class="h-prog" id="aHowProg" role="tablist" aria-label="Шаги"></div>
-        <button class="icon-btn h-pause" type="button" id="aHowPause" aria-label="Пауза" aria-pressed="false"><svg class="ic" viewBox="0 0 24 24"><path d="M8 6v12M16 6v12" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg></button>
-        <button class="icon-btn" type="button" data-close aria-label="Закрыть"><svg class="ic"><use href="#i-close"/></svg></button>
-      </div>
-      <div class="h-stage" id="aHowStage" aria-live="polite"></div>
-      <footer class="h-foot">
-        <button class="btn btn--ghost" type="button" id="aHowPrev">Назад</button>
-        <button class="btn btn--primary" type="button" id="aHowNext">Дальше</button>
-      </footer>
-    </div>
+    <div class="hw" id="aHowBody"></div>
   </dialog>
 
   <!-- Профиль компании: на чём строится персонализация -->

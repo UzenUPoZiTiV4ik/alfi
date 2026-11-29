@@ -1,0 +1,323 @@
+/* ======================================================================
+   «Как работает»: окно знакомства и гид по интерфейсу (js/modules/tour.js)
+   Тихий инструмент внутри банка: красный только у главной кнопки и у курсора Альфи.
+   Курсор с подписью, как у соавтора в общем документе, показывает интерфейс на живых данных.
+   ====================================================================== */
+
+/* ---------- Окно знакомства ---------- */
+.x-how { width: min(720px, calc(100vw - 24px)); }
+
+.hw {
+  position: relative;
+  display: grid;
+  gap: 28px;
+  width: 100%;
+  padding: 32px 36px 0;
+  overflow: auto;
+}
+
+.hw__x { position: absolute; top: 14px; right: 14px; }
+
+.hw__head {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  gap: 20px;
+  align-items: center;
+  padding-right: 32px;
+}
+
+.hw__ava { width: 96px; height: 96px; }
+
+.hw__title {
+  font-size: clamp(24px, 3.2vw, 32px);
+  line-height: 1.12;
+  font-weight: 700;
+  letter-spacing: -.025em;
+  color: var(--ink);
+  text-wrap: balance;
+}
+
+.hw__lead {
+  max-width: 54ch;
+  margin-top: 8px;
+  font-size: 16px;
+  line-height: 1.5;
+  color: var(--text);
+}
+
+/* Одна цифра крупно, остальное словами в предложении */
+.hw__speed {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 8px 24px;
+  align-items: center;
+}
+
+.hw__big {
+  font-size: 30px;
+  line-height: 1;
+  font-weight: 600;
+  letter-spacing: -.02em;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.hw__big b {
+  display: inline-block;
+  min-width: 2.1ch;
+  font-size: 64px;
+  font-weight: 700;
+  letter-spacing: -.045em;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Пока идёт секундомер, цифра красная: это время, которое человек ждёт прямо сейчас */
+.hw.is-ticking .hw__big b { color: var(--red); }
+.hw.is-done .hw__big b { transition: color .4s var(--ease); }
+
+.hw__speed-t {
+  max-width: 44ch;
+  font-size: 16px;
+  line-height: 1.5;
+  color: var(--text);
+}
+
+.hw__speed-t span {
+  display: block;
+  margin-top: 4px;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.hw__feats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 22px 36px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.hw__feats h3 {
+  font-size: 16px;
+  line-height: 1.3;
+  font-weight: 650;
+  letter-spacing: -.01em;
+  color: var(--ink);
+}
+
+.hw__feats p {
+  margin-top: 4px;
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--text);
+}
+
+.hw__foot {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 -36px;
+  padding: 14px 36px 24px;
+  background: var(--surface);
+  box-shadow: 0 -1px 0 var(--line);
+}
+
+.hw__foot .btn { --h: 46px; border-radius: 14px; }
+.hw__foot .btn .ic { width: 18px; height: 18px; }
+
+/* Вход один раз при открытии: заголовок, потом цифра, потом список */
+@keyframes hw-rise {
+  from { opacity: 0; transform: translateY(8px); }
+}
+
+.x-how[open] .hw__hd,
+.x-how[open] .hw__speed,
+.x-how[open] .hw__feats li {
+  animation: hw-rise .42s var(--ease-out) both;
+}
+
+.x-how[open] .hw__speed { animation-delay: .12s; }
+.x-how[open] .hw__feats li { animation-delay: calc(.2s + var(--i) * 40ms); }
+
+@media (max-width: 640px) {
+  .hw { gap: 22px; padding: 22px 18px 0; }
+  .hw__head { grid-template-columns: minmax(0, 1fr); gap: 10px; padding-right: 0; }
+  .hw__ava { width: 64px; height: 64px; }
+  .hw__title { padding-right: 36px; }
+  .hw__speed { grid-template-columns: minmax(0, 1fr); }
+  .hw__big b { font-size: 52px; }
+  .hw__feats { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .hw__foot { margin: 0 -18px; padding: 12px 18px 18px; }
+  .hw__foot .btn--primary { flex: 1; }
+}
+
+/* ---------- Гид ----------
+   Корень гида без z-index и без прозрачности, чтобы слои внутри вставали между слоями страницы:
+   затемнение под плашкой календаря (z 70), блокировка кликов, карточка и курсор над ней. */
+.tr__spot {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 61;
+  width: 0;
+  height: 0;
+  border-radius: 18px;
+  box-shadow: 0 0 0 200vmax rgba(11, 11, 12, .5), inset 0 0 0 2px rgba(255, 255, 255, .7);
+  pointer-events: none;
+  will-change: transform;
+}
+
+.tr__block {
+  position: fixed;
+  inset: 0;
+  z-index: 75;
+}
+
+/* Пока курсор протягивает даты, клетки календаря должны находиться через elementFromPoint */
+.tr.is-demo .tr__block { pointer-events: none; }
+
+.tr__card {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 80;
+  width: 360px;
+  padding: 10px 18px 16px;
+  border-radius: 22px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 0 0 1px rgba(11, 11, 12, .05), var(--shadow-lg);
+  will-change: transform;
+}
+
+.tr__card:focus { outline: none; }
+
+.tr__prog { display: flex; gap: 4px; margin: 0 -4px 4px; }
+
+.tr__prog button {
+  flex: 1;
+  height: 14px;
+  padding: 0;
+  border-radius: 2px;
+  background: linear-gradient(var(--fill), var(--fill)) center / 100% 3px no-repeat;
+  transition: background-size var(--t-fast) var(--ease);
+}
+
+.tr__prog button.is-done,
+.tr__prog button[aria-current="step"] {
+  background-image: linear-gradient(var(--ink), var(--ink));
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .tr__prog button:hover { background-size: 100% 5px; }
+}
+
+.tr__head { display: flex; align-items: center; gap: 10px; }
+.tr__ava { width: 34px; height: 34px; flex: none; }
+.tr__n { font-size: 14px; font-weight: 500; color: var(--muted); }
+.tr__x { margin-left: auto; margin-right: -8px; }
+
+.tr__title {
+  margin-top: 6px;
+  font-size: 20px;
+  line-height: 1.2;
+  font-weight: 700;
+  letter-spacing: -.015em;
+  color: var(--ink);
+  text-wrap: balance;
+}
+
+.tr__text {
+  margin-top: 6px;
+  font-size: 16px;
+  line-height: 1.5;
+  color: var(--text);
+}
+
+.tr__foot { display: flex; align-items: center; gap: 4px; margin-top: 16px; }
+.tr__foot .btn { --h: 40px; border-radius: 12px; }
+.tr__foot .btn--ghost { padding: 0 12px; }
+.tr__foot [data-tour-replay] { margin-right: auto; margin-left: -12px; color: var(--muted); }
+.tr__foot [data-tour-replay]:hover { color: var(--ink); }
+.tr__foot .btn--primary { padding: 0 18px; }
+
+/* Курсор: кончик стрелки ровно в точке, куда он «нажимает» */
+.tr__cursor {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 90;
+  pointer-events: none;
+  will-change: transform;
+}
+
+.tr__cursor svg {
+  display: block;
+  width: 26px;
+  height: 30px;
+  margin: -2px 0 0 -3px;
+  transform-origin: 3px 2px;
+  filter: drop-shadow(0 2px 3px rgba(11, 11, 12, .25));
+  transition: transform .12s var(--ease);
+}
+
+.tr__cursor.is-down svg { transform: scale(.84); }
+
+.tr__tag {
+  position: absolute;
+  left: 18px;
+  top: 24px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 11px 0 3px;
+  border-radius: 14px;
+  background: var(--red);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  box-shadow: 0 6px 14px -6px rgba(239, 49, 36, .6);
+}
+
+.tr__cursor.is-flip .tr__tag { left: auto; right: 4px; }
+
+.tr__tag-ava {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #fff;
+  overflow: hidden;
+}
+
+.tr__tag-ava img { inset: 0; width: 100%; height: 100%; }
+
+.tr__ripple {
+  position: fixed;
+  z-index: 89;
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  border: 2px solid var(--red);
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+  opacity: 0;
+}
+
+@media (max-width: 700px) {
+  .tr__card { width: calc(100vw - 24px); padding-bottom: 14px; }
+  .tr__text { font-size: 15px; }
+  .tr__foot .btn--primary { flex: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .x-how[open] .hw__hd,
+  .x-how[open] .hw__speed,
+  .x-how[open] .hw__feats li { animation: none; }
+  .tr__cursor svg { transition: none; }
+}

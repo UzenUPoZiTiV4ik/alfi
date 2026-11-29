@@ -5,7 +5,8 @@ import { loadFeed, renderFeed, rateItem, swapFeed } from './feed.js';
 import { writeFilters } from './url.js';
 import { logoutSession, openLogin } from './session.js';
 import { openProfile, openMetrics } from './profile.js';
-import { openHow, renderHero } from './summary.js';
+import { renderHero } from './summary.js';
+import { openHow } from './tour.js';
 import { ALFI } from './people.js';
 import './stage.js';
 import { openInsight } from './insight.js';
@@ -67,8 +68,7 @@ document.addEventListener('click', async (e) => {
     }
     return;
   }
-  if (el('[data-how2]')) { openHow(2); return; }
-  if (el('[data-how]')) { openHow(0); return; }
+  if (el('[data-how]')) { openHow(); return; }
   if ((t = el('[data-ins]'))) { openInsight(t.dataset.ins); return; }
   if ((t = el('[data-askabout]'))) {
     // Сообщение не уходит само: новость плавно прикрепляется к полю ввода, вопрос пишет человек

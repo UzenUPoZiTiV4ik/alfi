@@ -3,7 +3,8 @@ import { createLoginPicker } from './login-picker.js';
 import { showAccount, sessionChanged, onSessionChange } from './account-bar.js';
 import { S, resetGeneration, loadRead } from './state.js';
 import { API, assertCurrent } from './api.js';
-import { maybeHow, resetSummary } from './summary.js';
+import { resetSummary } from './summary.js';
+import { maybeHow, resetTour } from './tour.js';
 import { resetFeed, loadFeed } from './feed.js';
 import { resetChats } from './chats.js';
 import { resetDigests } from './digest.js';
@@ -90,6 +91,7 @@ function resetSessionState() {
   resetChat();
   resetInsight();
   resetSummary();
+  resetTour();
   for (const dialog of $$('dialog[open]')) dialog.close();
   for (const form of $$('#aSubmitForm, #aLoginForm, #aChatForm, #aDigSetForm')) form.reset();
   for (const node of $$('#aCards, #aChats, #fLive, #fNotice, #aFilter, #aProfBody, #aMetBody, #aLoginList, #aLoginTpls, #aLoginRoles, #aSubErr')) node.replaceChildren();

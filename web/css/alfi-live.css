@@ -208,113 +208,6 @@
 }
 
 /* ======================================================================
-   «Как работает»: окно с пошаговой анимацией
-   ====================================================================== */
-.x-how { width: min(1000px, calc(100vw - 24px)); border-radius: 30px; }
-.h-in { display: flex; flex-direction: column; width: 100%; min-height: min(620px, calc(100dvh - 32px)); padding: 18px 22px 18px; }
-.h-top { display: flex; align-items: center; gap: 8px; }
-.h-prog { flex: 1; display: flex; gap: 6px; }
-.h-prog button { flex: 1; height: 28px; display: flex; align-items: center; padding: 0; }
-.h-prog button::before { content: ""; display: none; }
-.h-prog i { position: relative; display: block; width: 0; height: 4px; border-radius: 2px; background: var(--ink); }
-.h-prog button { background: linear-gradient(var(--fill), var(--fill)) center / 100% 4px no-repeat; border-radius: 2px; }
-.h-prog button.is-done i { width: 100% !important; }
-.h-prog button:hover { background-size: 100% 6px; }
-.h-stage { position: relative; display: grid; margin: 14px 0 12px; }
-.h-scene { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 28px; align-items: center; }
-.h-vis { min-width: 0; border-radius: 24px; background: var(--bg); display: grid; align-content: center; }
-.h-n { font-size: 13px; font-weight: 600; color: var(--muted); }
-.h-t { margin-top: 6px; font-size: 30px; line-height: 1.15; font-weight: 800; letter-spacing: -.03em; color: var(--ink); }
-.h-x { margin-top: 12px; font-size: 16px; line-height: 1.55; color: var(--text); }
-.h-foot { display: flex; justify-content: space-between; gap: 8px; }
-.h-foot .btn { --h: 44px; padding: 0 20px; border-radius: 14px; }
-.h-foot .btn:disabled { opacity: .35; }
-@keyframes h-pop { from { opacity: 0; transform: translateY(12px) scale(.96); } }
-@keyframes h-grow { from { width: 0; } }
-.h-scene [style*="--i"] { animation: h-pop .5s cubic-bezier(.2,.9,.3,1.2) both; animation-delay: calc(var(--i) * 90ms + 200ms); }
-.h-scene.is-still *, .h-scene.is-still [style*="--i"] { animation: none !important; }
-
-/* сцена 1: источники */
-.hv-src { display: grid; grid-template-columns: minmax(0, 1.4fr) 34px minmax(0, 1fr) 34px minmax(0, 1fr); align-items: center; gap: 6px; }
-.hv-src__cloud { display: flex; flex-wrap: wrap; gap: 6px; }
-.hv-src__cloud span { height: 28px; padding: 0 10px; display: inline-flex; align-items: center; border-radius: 9px; background: #fff; font-size: 12px; font-weight: 600; color: var(--ink); box-shadow: var(--shadow-sm); }
-.hv-src__cloud span:nth-child(3n) { animation-name: h-pop, h-bob; animation-duration: .5s, 3s; animation-iteration-count: 1, infinite; animation-delay: calc(var(--i) * 90ms + 200ms), calc(var(--i) * 200ms + 1s); }
-@keyframes h-bob { 50% { transform: none; } }
-.hv-flow { position: relative; height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; }
-.hv-flow i { position: absolute; top: 0; left: -8px; width: 8px; height: 4px; border-radius: 2px; background: var(--muted-2); animation: h-run 1.4s linear infinite; }
-.hv-flow i:nth-child(2) { animation-delay: .45s; } .hv-flow i:nth-child(3) { animation-delay: .9s; }
-@keyframes h-run { to { left: 100%; } }
-.hv-num { display: grid; gap: 4px; padding: 14px 12px; border-radius: 18px; background: #fff; text-align: center; box-shadow: var(--shadow-sm); }
-.hv-num b { font-size: 30px; line-height: 1; font-weight: 800; letter-spacing: -.03em; color: var(--ink); font-variant-numeric: tabular-nums; }
-.hv-num + .hv-flow + .hv-num b { color: var(--ink); }
-.hv-num span { font-size: 12px; line-height: 1.3; color: var(--muted); }
-
-/* сцена 2: профиль */
-.hv-prof { display: grid; gap: 12px; }
-.hv-prof__card { display: grid; grid-template-columns: 44px minmax(0, 1fr); column-gap: 12px; align-items: center; padding: 14px; border-radius: 18px; background: var(--ink); color: #fff; animation: h-pop .5s .1s both; }
-.hv-prof__ic { grid-row: 1 / 3; width: 44px; height: 44px; border-radius: 14px; display: grid; place-items: center; background: var(--red); }
-.hv-prof__ic .ic { width: 22px; height: 22px; }
-.hv-prof__card b { font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.hv-prof__card span { font-size: 12px; color: rgba(255, 255, 255, .65); }
-.hv-feats { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
-.hv-feats li { display: grid; gap: 1px; padding: 8px 10px; border-radius: 12px; background: #fff; min-width: 0; }
-.hv-feats small { font-size: 10.5px; color: var(--muted); }
-.hv-feats b { font-size: 12.5px; line-height: 1.3; color: var(--ink); overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
-.hv-sens { display: grid; gap: 5px; padding: 10px 12px; border-radius: 14px; background: #fff; }
-.hv-sens p { display: grid; grid-template-columns: 150px minmax(0, 1fr) 40px; gap: 10px; align-items: center; font-size: 12px; }
-.hv-sens span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.hv-sens i { height: 6px; border-radius: 3px; background: var(--fill); overflow: hidden; }
-.hv-sens em { display: block; height: 100%; width: var(--w); border-radius: 3px; background: var(--red); animation: h-grow 1s cubic-bezier(.2,.9,.3,1) both; animation-delay: calc(var(--i) * 120ms + 900ms); }
-.hv-sens b { text-align: right; font-variant-numeric: tabular-nums; }
-
-/* сцена 3: аватар Альфи */
-.hv-ava { display: block; width: 52px; height: 52px; }
-.hv-ava--s { width: 24px; height: 24px; }
-
-/* сцена 4: воронка */
-.hv-fun { display: grid; gap: 12px; }
-.hv-fun__rows { display: grid; gap: 6px; }
-.hv-fun__rows p { display: grid; grid-template-columns: minmax(0, 1fr); position: relative; height: 40px; }
-.hv-fun__rows i { position: absolute; inset: 0 auto 0 0; width: var(--w); border-radius: 12px; background: #fff; animation: h-grow .8s cubic-bezier(.2,.9,.3,1) both; animation-delay: calc(var(--i) * 160ms + 200ms); }
-/* «про вашу компанию»: полоса не уже текста внутри неё */
-.hv-fun__rows p.is-you i { width: max(var(--w), 224px); max-width: 100%; background: var(--red); }
-.hv-fun__rows b, .hv-fun__rows span { position: relative; z-index: 1; }
-.hv-fun__rows b { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); font-size: 17px; font-weight: 800; color: var(--ink); font-variant-numeric: tabular-nums; }
-.hv-fun__rows span { position: absolute; left: 88px; top: 50%; transform: translateY(-50%); font-size: 12.5px; color: var(--muted); white-space: nowrap; }
-.hv-fun__rows p.is-you b, .hv-fun__rows p.is-you span { color: #fff; }
-.hv-ex { padding: 12px 14px; border-radius: 16px; background: var(--red-tint); animation: h-pop .5s 1s both; }
-.hv-ex__k { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 12px; color: var(--muted); }
-.hv-ex > b { display: block; margin-top: 6px; font-size: 14px; line-height: 1.35; color: var(--ink); }
-.hv-ex__r { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
-.hv-ex__r span { padding: 3px 8px; border-radius: 8px; background: #fff; font-size: 11.5px; color: var(--ink); animation: h-pop .4s both; animation-delay: calc(var(--i) * 120ms + 1.3s); }
-.hv-ex__a { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
-
-/* сцена 5: конвейер агента */
-/* плашки шагов шириной по тексту, переносятся на новую строку */
-.hv-pipe ol { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 8px; counter-reset: p; }
-.hv-pipe li { display: flex; align-items: center; gap: 8px; flex: none; height: 50px; white-space: nowrap; padding: 0 12px; border-radius: 14px; background: #fff; font-size: 13px; font-weight: 600; color: var(--muted);
-  animation: h-pop .4s both, h-light .4s both; animation-delay: calc(var(--i) * 60ms + 100ms), calc(var(--i) * 420ms + 700ms); }
-.hv-pipe li span { width: 24px; height: 24px; flex: 0 0 24px; border-radius: 50%; display: grid; place-items: center; background: var(--fill); font-size: 12px; color: var(--muted); }
-@keyframes h-light { to { background: var(--ink); color: #fff; } }
-.hv-pipe li:nth-child(6) { animation-name: h-pop, h-light-y; }
-@keyframes h-light-y { to { background: #F2B33D; color: var(--ink); } }
-.hv-pipe li:last-child { animation-name: h-pop, h-light-g; }
-@keyframes h-light-g { to { background: var(--green-tag); color: #fff; } }
-.hv-tools { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 16px; padding-top: 14px; border-top: 1px dashed var(--line-strong); }
-.hv-tools span { height: 28px; padding: 0 10px; display: inline-flex; align-items: center; border-radius: 9px; background: var(--ai-tint); color: var(--ai-ink); font-size: 12px; font-weight: 600; animation: h-pop .4s both; animation-delay: calc(var(--i) * 120ms + 1.2s); }
-
-/* сцена 6: банк отдельно */
-.hv-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-.hv-two__c { display: grid; align-content: start; gap: 8px; padding: 16px; border-radius: 18px; background: #fff; animation: h-pop .5s both; }
-.hv-two__c.is-bank { box-shadow: inset 4px 0 0 var(--red); animation-delay: .2s; }
-.hv-two__c.is-ai { box-shadow: inset 4px 0 0 var(--ai-ink); animation-delay: .6s; }
-.hv-two__h { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 700; color: var(--ink); }
-.hv-two__h .ic { width: 20px; height: 20px; color: var(--red); }
-.hv-two__c q, .hv-two__c p:not(.hv-two__h) { font-size: 13px; line-height: 1.5; color: var(--text); quotes: "«" "»"; }
-.hv-two__c small { font-size: 11.5px; color: var(--muted); }
-.hv-legend { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; animation: h-pop .5s 1s both; }
-
-/* ======================================================================
    Разбор события
    ====================================================================== */
 
@@ -341,26 +234,7 @@
 .r-pop__f { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 2px; }
 .r-pop__f .btn { --h: 34px; flex: none; padding: 0 12px; border-radius: 10px; font-size: 13px; }
 
-@media (prefers-reduced-motion: reduce) {
-   .hv-flow i { animation: none; }
-
-}
-@media (max-width: 860px) {
-  .h-scene { grid-template-columns: minmax(0, 1fr); gap: 14px; align-content: start; }
-  .h-vis { min-height: 0; padding: 14px; }
-  .h-stage { min-height: 0; }
-  .h-t { font-size: 22px; }
-  .h-x { font-size: 14px; }
-  .hv-src { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-  .hv-src__cloud { grid-column: 1 / -1; }
-  .hv-flow { display: none; }
-  .hv-feats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .hv-pipe ol { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .hv-two { grid-template-columns: minmax(0, 1fr); }
-  .hv-sens p { grid-template-columns: 110px minmax(0, 1fr) 36px; }
-}
 @media (max-width: 760px) {
-  .h-in { padding: 14px; min-height: 0; }
 
   .r-foot { padding: 10px 12px; }
   .r-foot .btn--dark { flex: 1 1 auto; }
@@ -446,8 +320,6 @@
 
 @media (max-width: 860px) { .acc__s { display: none; } }
 
-.h-scene.is-wide { grid-template-columns: minmax(0, 1.8fr) minmax(0, 1fr); }
-@media (max-width: 860px) { .h-scene.is-wide { grid-template-columns: minmax(0, 1fr); } }
 
 /* ======================================================================
    Меньше шума: лента
@@ -475,15 +347,6 @@
 .a-chat__st { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .a-chat__sugg[hidden] { display: none; }
 
-/* «Как работает»: окно не меняет высоту, текст печатается в заранее занятом месте */
-
-.h-scene { height: 100%; }
-.h-vis { height: 100%; min-height: 0; overflow: hidden; }
-@media (max-width: 860px) {
-  .h-stage { height: auto; }
-  .h-scene, .h-vis { height: auto; }
-}
-
 /* Шапка на узких экранах: кнопка роли без подписи */
 @media (max-width: 860px) {
   .topbar .account .account__name { display: none; }
@@ -498,9 +361,6 @@
    Без цветных кромок на скруглённых блоках: точка и мягкий фон
    ====================================================================== */
 
-.hv-two__c.is-bank, .hv-two__c.is-ai { box-shadow: none; }
-.hv-two__c.is-bank { background: var(--red-tint-2); }
-.hv-two__c.is-ai { background: var(--ai-tint); }
 
 /* карточка новости: помощник рядом с вопросом */
 .f-ask {
@@ -512,10 +372,6 @@
 .f-acts .f-ask { margin-left: auto; }
 .f-ask__ava { width: 26px; height: 26px; flex: 0 0 26px; }
 
-/* Окно «Как работает» одной высоты на всех шагах: сцена не растёт, пока печатается текст */
-.h-stage { flex: none; height: 540px; min-height: 0; overflow: hidden; }
-.h-vis { padding: 18px; }
-@media (max-width: 860px) { .h-stage { height: auto; overflow: visible; } }
 
 /* ======================================================================
    Карточка ленты
@@ -765,7 +621,7 @@ time.f-date::before { content: "·"; margin-right: 10px; font-weight: 400; color
 .dc-pop__tt { grid-column: 1; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 14px; line-height: 1.35; font-weight: 600; color: var(--ink); }
 .dc-pop__d { grid-column: 2; grid-row: 1 / span 2; align-self: center; font-size: 13px; font-weight: 600; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .dc-pop__rest { padding: 2px 2px 0; font-size: 13px; color: var(--muted); }
-.dc-pop__foot { display: flex; gap: 6px; margin-top: 12px; }
+.dc-pop__foot { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
 .dc-pop__foot .btn { --h: 40px; padding: 0 16px; font-size: 14px; }
 .dc-pop__go { flex: 1; }
 .dc-pop__go span { margin-left: 2px; font-variant-numeric: tabular-nums; opacity: .6; }

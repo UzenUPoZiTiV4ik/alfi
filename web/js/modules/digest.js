@@ -24,7 +24,8 @@ const insFoot = $('#aInsFoot');
 
 const PERIOD_T = {
   day: { label: 'Ежедневная сводка', short: 'За день', badge: 'День', making: 'Собираю сводку за день' },
-  week: { label: 'Еженедельная сводка', short: 'За неделю', badge: 'Неделя', making: 'Собираю сводку за неделю' }
+  week: { label: 'Еженедельная сводка', short: 'За неделю', badge: 'Неделя', making: 'Собираю сводку за неделю' },
+  range: { label: 'Сводка по дедлайнам', short: 'За период', badge: 'Период', making: 'Собираю сводку по дедлайнам' }
 };
 const MONTHS_SHORT = ['янв', 'фев', 'мар', 'апр', 'мая', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'];
 const IMPACT_CLASS = { negative: 'is-neg', positive: 'is-pos', mixed: 'is-mix' };
@@ -251,6 +252,32 @@ function announceFinished(wasBuilding) {
 /* ---------- Сборка ----------
    Сводка за сегодня уже есть: сервер отвечает exists, и кнопка просто открывает её.
    force («Обновить» в окне): сервер обновляет сводку на месте новыми событиями и без прочитанных. */
+let calendarRequest = 0;
+
+async function calendarDigest(from, to, force = false) {
+  if (!S.me || !from || !to) return;
+  const gen = S.sessionGen;
+  const view = 'calendar-digest:' + (++calendarRequest);
+  takeDialog();
+  openId = null;
+  waiting = null;
+  insBody.dataset.view = view;
+  setHead(PERIOD_T.range.label, shortRange({ from, to }));
+  insBody.innerHTML = '<p class="tr-lead r-wait" role="status"><span class="f-spin" aria-hidden="true"></span>Собираю сводку по дедлайнам…</p>';
+  try {
+    const result = await API.post('/api/digests', { period: 'range', date_from: from, date_to: to, force, read: [...S.read] });
+    if (gen !== S.sessionGen) return;
+    if (result.status === 'ready') docs.delete(result.id);
+    if (ins.open && insBody.dataset.view === view) await openDigest(result.id);
+    renderDigests();
+  } catch (error) {
+    if (gen !== S.sessionGen || !ins.open || insBody.dataset.view !== view) return;
+    insBody.innerHTML = `<p class="c-err" role="alert">Не удалось собрать сводку: ${esc(error.message)}</p>`;
+  }
+}
+
+document.addEventListener('alfi:calendar-digest', ({ detail }) => calendarDigest(detail?.from, detail?.to));
+
 async function makeDigest(period, force = false) {
   if (!S.me) {
     document.dispatchEvent(new Event('alfi:login'));
@@ -626,7 +653,8 @@ ins.addEventListener('click', (event) => {
     const doc = currentDoc();
     if (doc) {
       docs.delete(doc.id);
-      makeDigest(doc.period, true);
+      if (doc.period === 'range') calendarDigest(doc.window.from.slice(0, 10), doc.window.to.slice(0, 10), true);
+      else makeDigest(doc.period, true);
     }
     return;
   }

@@ -15,6 +15,7 @@
 """
 from __future__ import annotations
 
+import hashlib
 import logging
 import re
 import threading
@@ -242,8 +243,12 @@ def delete_digest(uid: str, role: str, digest_id: str) -> bool:
 
 def _save(uid: str, role: str, doc: dict) -> None:
     """Новая или обновлённая сводка встаёт первой; старая версия с тем же id убирается."""
-    others = [stored for stored in _stored(uid, role) if stored["id"] != doc["id"]]
-    db.kv_set(_list_key(uid, role), ([doc] + others)[:MAX_STORED])
+    key = _list_key(uid, role)
+    with db.transaction() as connection:
+        row = connection.execute('SELECT v FROM kv WHERE k=?', (key,)).fetchone()
+        others = [stored for stored in (db.unj(row['v'], []) if row else []) if stored['id'] != doc['id']]
+        connection.execute('INSERT OR REPLACE INTO kv(k,v,ts) VALUES(?,?,?)',
+                           (key, db.j(([doc] + others)[:MAX_STORED]), now_iso()))
 
 
 def _created_day(doc: dict) -> date:
@@ -894,6 +899,41 @@ def build(uid: str, role: str, period: str, reason: str = "manual") -> dict:
     doc["demo"] = items_down or overview_down
     _save(uid, role, doc)
     return doc
+
+
+def calendar_digest(uid: str, role: str, start: str, end: str, *, read_ids=None, force=False, on_build=None) -> dict:
+    """Сводка по срокам из всей доступной ленты. Даты включительные, без сдвига окна и новых разборов."""
+    feed = ranking.feed(uid, role, triage_on=False, browse=True, use_picks=True)
+    read = set(read_ids) if read_ids is not None else get_read(uid, role)
+    dated = [item for item in feed['items'] if item.get('relevant') is not False and
+             start <= (item.get('due_date') or item.get('effective_date') or '') <= end]
+    items = [item for item in dated if item['id'] not in read]
+    analyses = {item['id']: _analysis_from_card(item) for item in items}
+    cards = [_card(item, analyses[item['id']]) for item in items]
+    window = {'from': start, 'to': end, 'stale': False, 'total': len(items), 'read': len(dated) - len(items)}
+    window['text'] = period_text(window)
+    if start[:4] != end[:4]:
+        window['text'] = f'{period_text({"from": start, "to": start})} {start[:4]} - {period_text({"from": end, "to": end})} {end[:4]}'
+    digest_id = uuid.uuid5(uuid.NAMESPACE_URL, db.j(['calendar', uid, role, start, end])).hex[:16]
+    signature = hashlib.sha256(db.j([cards, window]).encode()).hexdigest()
+    previous = get_digest(uid, role, digest_id)
+    if not force and previous and previous.get('input_hash') == signature:
+        return {'status': 'exists', 'period': 'range', 'id': digest_id}
+    if on_build:
+        on_build()
+    if items:
+        overview = _normalize_overview(_template_overview(items, analyses), items, uid)
+        overview.pop('order', None)
+        _overview_offers(overview['actions'], overview['headline'], profile.build(uid))
+    else:
+        overview = {'headline': 'На выбранные даты сроков нет', 'summary': 'В ленте нет непрочитанных событий с дедлайном в этом периоде.',
+                    'mood': 'calm', 'actions': [], 'themes': []}
+    stamp = now_iso()
+    doc = {**overview, 'id': digest_id, 'period': 'range', 'label': 'Сводка по дедлайнам', 'created': stamp,
+           'first_created': (previous or {}).get('first_created', stamp), 'updated': bool(previous), 'reason': 'calendar',
+           'window': window, 'stats': _stats(items, window), 'items': cards, 'input_hash': signature, 'demo': False}
+    _save(uid, role, doc)
+    return {'status': 'ready', 'period': 'range', 'id': digest_id}
 
 
 def request_build(uid: str, role: str, period: str, force: bool = False, read_ids: list[str] | None = None) -> dict:

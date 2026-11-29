@@ -412,7 +412,8 @@ function popHTML() {
       ${hero.from !== hero.to ? `<span class="dc-pop__d">${e.day.getDate()} ${MONTHS_SHORT[e.day.getMonth()]}</span>` : ''}
     </button></li>`).join('');
   const actions = inSel.length
-    ? `<button type="button" class="btn btn--dark dc-pop__go" data-dc-apply>Показать в ленте<span>${inSel.length}</span></button>`
+    ? `<button type="button" class="btn btn--dark dc-pop__go" data-dc-apply>Показать в ленте<span>${inSel.length}</span></button>
+       <button type="button" class="btn btn--secondary" data-dc-digest>Сделать сводку</button>`
     : '';
   const openMonth = singleMonth ? `<button type="button" class="btn btn--ghost" data-dc-open="${hero.from}">Открыть месяц</button>` : '';
   return `<div class="dc-pop" role="dialog" aria-label="Сроки: ${esc(title)}">
@@ -689,7 +690,7 @@ function onPointerDown(e) {
 }
 
 function onClick(e) {
-  const t = e.target.closest('[data-dc-view], [data-dc-step], [data-dc-from], [data-dc-apply], [data-dc-close], [data-dc-open], [data-dc-preset], [data-dc-reset], #fDateBtn, #fDateX, #fDateEmptyX, [data-goto]');
+  const t = e.target.closest('[data-dc-view], [data-dc-step], [data-dc-from], [data-dc-apply], [data-dc-digest], [data-dc-close], [data-dc-open], [data-dc-preset], [data-dc-reset], #fDateBtn, #fDateX, #fDateEmptyX, [data-goto]');
   if (!t) return;
 
   if (t.id === 'fDateBtn') {
@@ -714,6 +715,12 @@ function onClick(e) {
     applyRange(from, to);
     const bar = $('.f-tools');
     if (bar) bar.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'center' });
+    return;
+  }
+  if (t.matches('[data-dc-digest]')) {
+    const selection = { from: hero.from, to: hero.to };
+    closePop();
+    document.dispatchEvent(new CustomEvent('alfi:calendar-digest', { detail: selection }));
     return;
   }
   if (t.matches('[data-dc-close]')) {
@@ -816,6 +823,13 @@ function afterHeroRender() {
   if (pop) placePop();
 }
 
+// Гид по интерфейсу показывает выбор дат на настоящем календаре, а потом прибирает за собой
+function closeCalendarPopups() {
+  closePop();
+  closeDrop();
+  clearHeroSelection();
+}
+
 function resetCalendar() {
   closePop();
   closeDrop();
@@ -827,4 +841,4 @@ function resetCalendar() {
   }
 }
 
-export { calHTML, bindCalendar, afterHeroRender, resetCalendar, syncDateFilter, rangeLabel };
+export { calHTML, bindCalendar, afterHeroRender, resetCalendar, syncDateFilter, rangeLabel, closeCalendarPopups };

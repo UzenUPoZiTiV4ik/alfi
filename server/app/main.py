@@ -11,6 +11,7 @@ import os
 import re
 import time
 from contextlib import asynccontextmanager
+from datetime import date
 from functools import lru_cache
 from typing import Literal
 
@@ -18,7 +19,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Res
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from . import agent, config, db, demo_feed, digest, feedback as feedback_svc, gate, ingest, kb, llm, metrics, middleware, news, profile, ranking, sandbox, search, security
 from .taxonomy import FACTORS, ROLES, SECTORS, TOPICS
@@ -273,8 +274,8 @@ def home_deadlines(request: Request):
 @app.get("/api/feed/status")
 def feed_status(s: Session = Depends(session)):
     return {"triage_running": ranking.triage_running(s.uid, s.role),
-            "ingest_running": news.ingest_running(), "ingest_interval_min": config.INGEST_INTERVAL_MIN,
             "demo_published": demo_feed.publication(s.uid, s.role) if config.DEMO_MODE else None,
+            "ingest_running": news.ingest_running(), "ingest_interval_min": config.INGEST_INTERVAL_MIN,
             "ingest": db.last_ingest_summary()}
 
 
@@ -467,10 +468,21 @@ class DigestSettingsIn(BaseModel):
 
 
 class DigestBuildIn(BaseModel):
-    period: Literal["day", "week"]
+    period: Literal["day", "week", "range"]
+    date_from: str | None = Field(default=None, pattern=r'^\d{4}-\d{2}-\d{2}$', max_length=10)
+    date_to: str | None = Field(default=None, pattern=r'^\d{4}-\d{2}-\d{2}$', max_length=10)
     # force: «Обновить» в окне сводки, собрать даже если сводка за сегодня уже есть
     force: bool = False
     read: list[str] | None = Field(default=None, max_length=1000)
+
+    @model_validator(mode='after')
+    def valid_window(self):
+        if self.period == 'range':
+            if not self.date_from or not self.date_to or date.fromisoformat(self.date_from) > date.fromisoformat(self.date_to):
+                raise ValueError('Укажите начало и конец периода в правильном порядке')
+        elif self.date_from or self.date_to:
+            raise ValueError('Даты указываются только для сводки за выбранный период')
+        return self
 
 
 class DigestReadIn(BaseModel):
@@ -492,6 +504,10 @@ def digests_settings(body: DigestSettingsIn, s: Session = Depends(session)):
 
 @app.post("/api/digests")
 def digests_build(body: DigestBuildIn, s: Session = Depends(session)):
+    if body.period == 'range':
+        limit(s, 'read')
+        return digest.calendar_digest(s.uid, s.role, body.date_from, body.date_to, read_ids=body.read,
+                                      force=body.force, on_build=lambda: limit(s, 'digest'))
     # Сводка за сегодня уже есть: просто открываем её, лимит сборок не тратим
     today = None if body.force else digest.fresh_today(s.uid, s.role, body.period)
     if today:

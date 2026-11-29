@@ -5,19 +5,21 @@ from app.taxonomy import ROLES
 def test_prepare_all_login_roles_and_refresh(client, auth, article, monkeypatch):
     monkeypatch.setattr(config, "DEMO_MODE", True)
     monkeypatch.setattr(profile, "demo_cases", lambda: [{"uid": "AAA"}, {"uid": "BBB"}])
-    for index in range(8):
+    for index in range(7):
         article(str(index))
+    # Приоритетное событие попадает в подборку независимо от порядка остальных новостей.
+    priority_id = article("priority", extract={"materiality": 5, "sectors": ["agro"]})
     article("private", owner="BBB")
     article("expired", days=10)
-    # A previous role-specific assessment should affect the offline selection.
     rejected = {"i": 1, "headline": "Не касается", "why": "Другая отрасль", "kind": "risk", "urgency": 1, "relevant": False}
-    db.ex("INSERT INTO triage(key, news_id, data_json) VALUES('AAA|cfo', '7', ?)", (db.j(rejected),))
+    db.ex("INSERT INTO triage(key, news_id, data_json) VALUES('AAA|cfo', ?, ?)", (priority_id, db.j(rejected)))
     ingest.refresh_demo_picks()
     rows = db.q("SELECT uid, role, ids_json FROM demo_feed_picks")
     picks = {(row["uid"], row["role"]): set(db.unj(row["ids_json"])) for row in rows}
     assert set(picks) == {(uid, role) for uid in ("AAA", "BBB") for role in ROLES}
     assert all(ids and not ids.intersection({"private", "expired"}) for ids in picks.values())
-    assert "7" in picks["AAA", "owner"] - picks["AAA", "cfo"]
+    assert priority_id in picks["AAA", "owner"]
+    assert priority_id not in picks["AAA", "cfo"]
 
     def feed_ids(url, role="cfo", uid="AAA"):
         response = client.get(url, headers=auth(uid, role))

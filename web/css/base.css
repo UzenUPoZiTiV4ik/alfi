@@ -54,7 +54,7 @@
 
 /* 2. База ------------------------------------------------------------------ */
 *, *::before, *::after { box-sizing: border-box; }
-html { -webkit-text-size-adjust: 100%; scroll-padding-top: calc(var(--topbar-h) + 8px); }
+html { -webkit-text-size-adjust: 100%; scroll-padding-top: calc(var(--topbar-h) + 8px); scrollbar-gutter: stable; }
 body {
   margin: 0;
   font: 400 14px/1.45 var(--font);
@@ -570,7 +570,8 @@ body.is-collapsed .topbar__collapse .ic { transform: scaleX(-1); }
 .progress.is-loading { opacity: 1; transform: scaleX(.75); transition: transform 1.2s var(--ease-out), opacity .1s; }
 .progress.is-done { opacity: 0; transform: scaleX(1); transition: transform .2s var(--ease), opacity .3s .15s; }
 
-dialog { color: var(--text); }
+html:has(dialog[open]), body:has(dialog[open]) { overflow: hidden; overscroll-behavior: none; }
+dialog { color: var(--text); overscroll-behavior: contain; }
 dialog::backdrop { background: rgba(11, 11, 12, .44); animation: fade-in var(--t) var(--ease); }
 dialog.is-closing::backdrop { animation: fade-out var(--t) var(--ease) forwards; }
 

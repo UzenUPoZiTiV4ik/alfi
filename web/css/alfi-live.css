@@ -425,8 +425,8 @@
    ====================================================================== */
 .c-pane { display: flex; flex-direction: column; gap: 12px; }
 .c-pane[hidden] { display: none; }
-.a-chat__log { padding: 14px 12px; }
-.a-chat.is-docked .a-chat__log { margin: 0 6px; }
+.a-chat__log { padding: 14px 16px; }
+.a-chat.is-docked .a-chat__log { margin: 0; padding: 16px 18px; }
 .a-msg--bot { display: block; max-width: none; width: 100%; }
 
 .a-msg--bot .a-msg__b { padding: 14px 16px; border-radius: 18px; box-shadow: none; font-size: 15px; line-height: 1.55; }
@@ -1231,7 +1231,7 @@ a.b-trust__i .ic { width: 13px; height: 13px; color: var(--muted); }
 .b-clar__list { margin: 0 0 10px; padding-left: 18px; display: grid; gap: 4px; font-size: 13px; color: var(--text); }
 .b-clar__row { display: flex; gap: 8px; align-items: center; }
 .b-clar__row .a-input { flex: 1; min-width: 0; margin: 0; background: #fff; }
-.c-disc { margin: 0; padding: 6px 18px 10px; font-size: 11.5px; line-height: 1.35; color: var(--muted); text-align: center; }
+.c-disc { margin: 0; padding: 2px 18px 12px; font-size: 11.5px; line-height: 1.35; color: var(--muted); text-align: center; }
 .c-clar { margin-top: 10px; }
 @media (max-width: 640px) { .b-clar__row { flex-direction: column; align-items: stretch; } }
 /* Уточнение в свёрнутой строке «Подробнее» */
@@ -1379,12 +1379,13 @@ a.b-trust__i .ic { width: 13px; height: 13px; color: var(--muted); }
 .x-ins__side .a-chat__title { font-size: 15px; }
 .x-ins__side .a-chat__log { padding: 14px 14px; }
 .x-ins__side .a-msg { max-width: 94%; font-size: 14px; }
+.x-ins__side .a-chat__foot { padding-top: 12px; }
 .x-ins__side .a-chat__sugg { padding: 0 14px 10px; }
-.x-ins__side .a-chat__sugg button { background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); }
+.x-ins__side .a-chat__sugg button { background: var(--bg); box-shadow: none; }
 .x-ins__side .a-chat__sugg button:hover { background: var(--fill); }
 .x-ins__side .c-att { margin: 0 14px 8px; }
-.x-ins__side .a-ask--chat { margin: 0 14px 10px; background: var(--surface); }
-.x-ins__side .c-disc { padding: 0 14px 12px; }
+.x-ins__side .a-ask--chat { margin: 0 14px 6px; }
+.x-ins__side .c-disc { padding: 2px 14px 10px; }
 
 @media (max-width: 1100px) {
   .x-ins.is-side { width: min(var(--ins-w), calc(100vw - 32px)); }
